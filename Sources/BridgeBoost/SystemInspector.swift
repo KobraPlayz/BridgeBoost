@@ -42,6 +42,7 @@ struct SystemSnapshot: Equatable, Sendable {
     let gpuName: String
     let supportsRaytracing: Bool
     let macOSVersion: String
+    let macOSMajorVersion: Int
     let rosettaInstalled: Bool
     let devToolsEnabled: Bool
     let stockBridgeplayInstalled: Bool
@@ -117,6 +118,7 @@ enum SystemInspector {
         let crashSummary = inspectLatestCrash(crashesDir: profile.crashesDirURL, wineLog: profile.wineLogURL)
         let findings = buildFindings(
             profile: profile,
+            macOSMajorVersion: osVer.majorVersion,
             rosettaInstalled: rosettaInstalled,
             devToolsEnabled: devToolsEnabled,
             stockBridgeplayInstalled: stockBridgeplayInstalled,
@@ -133,6 +135,7 @@ enum SystemInspector {
             gpuName: gpuName,
             supportsRaytracing: supportsRT,
             macOSVersion: macOSVersion,
+            macOSMajorVersion: osVer.majorVersion,
             rosettaInstalled: rosettaInstalled,
             devToolsEnabled: devToolsEnabled,
             stockBridgeplayInstalled: stockBridgeplayInstalled,
@@ -268,6 +271,7 @@ enum SystemInspector {
 
     private static func buildFindings(
         profile: GameProfile,
+        macOSMajorVersion: Int,
         rosettaInstalled: Bool,
         devToolsEnabled: Bool,
         stockBridgeplayInstalled: Bool,
@@ -287,6 +291,13 @@ enum SystemInspector {
                 detail: "Install Rosetta 2 (softwareupdate --install-rosetta) before patching."
             ))
         }
+        if macOSMajorVersion < 27 {
+            list.append(DiagnosticFinding(
+                severity: .info,
+                title: "macOS \(macOSMajorVersion) detected — Wine-side fixes mode",
+                detail: "The Rosetta 27.2 syscall patch defaults to Off on macOS \(macOSMajorVersion). Wine still runs on normal Rosetta 2 with memory, TLS, and DXR fixes active."
+            ))
+        }
         if !stockBridgeplayInstalled || !stockBridgeplayRunFound {
             list.append(DiagnosticFinding(
                 severity: .issue,
@@ -296,9 +307,11 @@ enum SystemInspector {
         }
         if !devToolsEnabled {
             list.append(DiagnosticFinding(
-                severity: .warning,
+                severity: macOSMajorVersion >= 27 ? .warning : .info,
                 title: "Developer Tools mode is disabled",
-                detail: "Required by runtime_loader for fast syscall dispatch. Click Enable next to Dev Mode."
+                detail: macOSMajorVersion >= 27
+                    ? "Required by runtime_loader for fast syscall dispatch. Click Enable next to Dev Mode."
+                    : "Only needed for the optional macOS 27.2+ Rosetta syscall patch (not required on macOS \(macOSMajorVersion))."
             ))
         }
         if !gameInstalled {
@@ -341,7 +354,7 @@ enum SystemInspector {
                 ))
             }
         }
-        if cacheBytes > 900 * 1024 * 1024 {
+        if cacheBytes > 600 * 1024 * 1024 {
             list.append(DiagnosticFinding(
                 severity: .warning,
                 title: "D3DMetal shader cache is large",

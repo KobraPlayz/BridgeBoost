@@ -26,6 +26,13 @@ struct BridgeBoostApp: App {
         .defaultSize(width: 820, height: 580)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates...") {
+                    Task {
+                        await viewModel.checkForAppUpdates(silent: false)
+                    }
+                }
+            }
         }
     }
 }

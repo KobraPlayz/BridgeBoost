@@ -31,5 +31,5 @@ body:
     id: notes
     attributes:
       label: Notes or Debug Bundle (optional)
-      description: Share FPS/settings, or if it crashed, enable Diagnostic Capture Mode in BridgeBoost -> Diagnostics, launch once, click Export Debug Bundle, and drag the .zip here.
+      description: Share FPS/settings, or if it crashed, enable Diagnostic Capture Mode in BridgeBoost -> Diagnostics, launch once, click Export Debug Bundle, and drag the .zip here (usernames, hostnames, and Steam64 IDs are auto-redacted).
       placeholder: "e.g. ~85 FPS on Medium, or drop BridgeBoost-Diagnostics-*.zip here"

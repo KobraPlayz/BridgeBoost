@@ -80,12 +80,15 @@ actor PatchEngine {
         let wineNtTmp = wineUnix.appendingPathComponent("wine-nt-original.tmp")
         try? fm.removeItem(at: wineNtTmp)
         try? fm.removeItem(at: wineNtOrig)
-        try fm.copyItem(at: stagedWine, to: wineNtTmp)
+        try copyChecked(from: stagedWine, to: wineNtTmp)
         try fm.removeItem(at: stagedWine)
         try fm.moveItem(at: wineNtTmp, to: wineNtOrig)
         try await runProcess("/bin/chmod", ["755", wineNtOrig.path], log: log)
 
         let entitlements = payload.appendingPathComponent("wine-entitlements.plist")
+        guard fm.fileExists(atPath: entitlements.path) else {
+            throw PatchEngineError.payloadMissing("wine-entitlements.plist (\(entitlements.path))")
+        }
         log("Signing wine-nt-original with Rosetta JIT entitlements...")
         try await runProcess("/usr/bin/codesign", [
             "--force", "--sign", "-",
@@ -96,7 +99,7 @@ actor PatchEngine {
 
         // Install Wine entry shim, CPU loader/payload, regions helper, TLS sibling, and optional S12 skin curve.
         let payloadWine = payload.appendingPathComponent("wine")
-        try fm.copyItem(at: payloadWine, to: stagedWine)
+        try copyChecked(from: payloadWine, to: stagedWine)
         try await runProcess("/bin/chmod", ["755", stagedWine.path], log: log)
 
         let arcNtDir = stagedCrossOver.appendingPathComponent("lib/arc-nt", isDirectory: true)
@@ -108,23 +111,26 @@ actor PatchEngine {
 
         let runtimeLoaderDst = arcNtDir.appendingPathComponent("runtime_loader")
         let x87Dst = arcNtDir.appendingPathComponent("libRuntimeRosettax87")
-        try fm.copyItem(at: payload.appendingPathComponent("runtime_loader"), to: runtimeLoaderDst)
-        try fm.copyItem(at: payload.appendingPathComponent("libRuntimeRosettax87"), to: x87Dst)
+        try copyChecked(from: payload.appendingPathComponent("runtime_loader"), to: runtimeLoaderDst)
+        try copyChecked(from: payload.appendingPathComponent("libRuntimeRosettax87"), to: x87Dst)
         try await runProcess("/bin/chmod", ["755", runtimeLoaderDst.path, x87Dst.path], log: log)
 
         let regionsDst = arcPreviewDir.appendingPathComponent("finals-regions.dylib")
-        try fm.copyItem(at: payload.appendingPathComponent("finals-regions.dylib"), to: regionsDst)
+        try copyChecked(from: payload.appendingPathComponent("finals-regions.dylib"), to: regionsDst)
         try await runProcess("/bin/chmod", ["755", regionsDst.path], log: log)
 
         let skinDylibDst = skinDir.appendingPathComponent("finals-skin-curve.dylib")
         let skinEnvDst = skinDir.appendingPathComponent("env.zsh")
-        try fm.copyItem(at: payload.appendingPathComponent("finals-skin-curve/finals-skin-curve.dylib"), to: skinDylibDst)
-        try fm.copyItem(at: payload.appendingPathComponent("finals-skin-curve/env.zsh"), to: skinEnvDst)
+        try copyChecked(from: payload.appendingPathComponent("finals-skin-curve/finals-skin-curve.dylib"), to: skinDylibDst)
+        try copyChecked(from: payload.appendingPathComponent("finals-skin-curve/env.zsh"), to: skinEnvDst)
         try await runProcess("/bin/chmod", ["755", skinDylibDst.path], log: log)
         try await runProcess("/bin/chmod", ["644", skinEnvDst.path], log: log)
 
         log("Generating process-scoped TLS sibling (ntdll-arc.dll)...")
         let patchTlsScript = payload.appendingPathComponent("patch-winecx-tls.py")
+        guard fm.fileExists(atPath: patchTlsScript.path) else {
+            throw PatchEngineError.payloadMissing("patch-winecx-tls.py (\(patchTlsScript.path))")
+        }
         try await runProcess("/usr/bin/python3", [patchTlsScript.path, stagedCrossOver.path], log: log)
         try await runProcess("/bin/chmod", ["755", wineWin.appendingPathComponent("ntdll-arc.dll").path], log: log)
 
@@ -141,6 +147,9 @@ actor PatchEngine {
             }
         }
 
+        // Clear quarantine flags copied from browser-downloaded bundles before verifying/activating.
+        _ = await exitStatus("/usr/bin/xattr", ["-dr", "com.apple.quarantine", stageDir.path])
+
         // Verify code signatures cleanly (libRuntimeRosettax87 must stay unsigned).
         for signedPath in [stagedWine.path, wineNtOrig.path, runtimeLoaderDst.path, regionsDst.path, skinDylibDst.path] {
             try await runProcess("/usr/bin/codesign", ["--verify", signedPath], log: log)
@@ -148,6 +157,9 @@ actor PatchEngine {
 
         log("Deriving run-base dynamically from installed Bridgeplay Steam tool...")
         let patchRunBaseScript = payload.appendingPathComponent("patch-run-base.py")
+        guard fm.fileExists(atPath: patchRunBaseScript.path) else {
+            throw PatchEngineError.payloadMissing("patch-run-base.py (\(patchRunBaseScript.path))")
+        }
         let stagedRunBase = toolStageDir.appendingPathComponent("run-base")
         try await runProcess("/usr/bin/python3", [
             patchRunBaseScript.path,
@@ -198,16 +210,20 @@ actor PatchEngine {
 
         let stockAlerts = profile.stockBridgeplayToolURL.appendingPathComponent("bridgeplay-alerts.tsv")
         if fm.fileExists(atPath: stockAlerts.path) {
-            try fm.copyItem(at: stockAlerts, to: toolStageDir.appendingPathComponent("bridgeplay-alerts.tsv"))
+            try copyChecked(from: stockAlerts, to: toolStageDir.appendingPathComponent("bridgeplay-alerts.tsv"))
         }
 
         try await runProcess("/bin/chmod", ["755", stagedRun.path, stagedFinalsRun.path, stagedRunBase.path], log: log)
         try await runProcess("/bin/sh", ["-n", stagedRunBase.path], log: log)
         try await runProcess("/bin/zsh", ["-n", stagedRun.path, stagedFinalsRun.path], log: log)
+        _ = await exitStatus("/usr/bin/xattr", ["-dr", "com.apple.quarantine", toolStageDir.path])
 
         log("Activating isolated runtime and Steam compatibility tool...")
         try Self.swapDirectory(staged: stageDir, destination: profile.isolatedRuntimeDirURL)
         try Self.swapDirectory(staged: toolStageDir, destination: profile.installedToolDirURL)
+        _ = await exitStatus("/usr/bin/xattr", ["-dr", "com.apple.quarantine", profile.isolatedRuntimeDirURL.path])
+        _ = await exitStatus("/usr/bin/xattr", ["-dr", "com.apple.quarantine", profile.installedToolDirURL.path])
+        log("Cleared macOS quarantine flags on installed runtime and Steam tool.")
 
         log("Install complete: \(profile.toolDisplayName) (opt-in exes: \(profile.optInExesEnvValue))")
     }
@@ -238,17 +254,10 @@ actor PatchEngine {
         let boundedRun = preflight.appendingPathComponent("bounded-run")
         let runtime = profile.isolatedCrossOverURL
         let fm = FileManager.default
-
-        log("Running hostcheck...")
-        try await runProcess(hostcheck.path, [], log: log)
+        let majorVersion = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
 
         guard fm.fileExists(atPath: runtime.path) else {
             throw PatchEngineError.prerequisiteMissing("Isolated patched runtime for \(profile.title) is not installed yet.")
-        }
-
-        let devStatus = try await captureProcess("/usr/sbin/DevToolsSecurity", ["-status"])
-        guard devStatus.localizedCaseInsensitiveContains("enabled") else {
-            throw PatchEngineError.prerequisiteMissing("Developer Tools mode is disabled. Click Enable next to Dev Mode first.")
         }
 
         log("Verifying code signatures...")
@@ -265,6 +274,19 @@ actor PatchEngine {
             throw PatchEngineError.prerequisiteMissing("libRuntimeRosettax87 must remain unsigned.")
         }
         log("Code signature checks passed (libRuntimeRosettax87 verified unsigned).")
+
+        if majorVersion < 27 {
+            log("macOS < 27 detected: skipping macOS 27.2 Rosetta ABI hostcheck/syscall probes (Wine-side patches verified).")
+            return
+        }
+
+        log("Running hostcheck...")
+        try await runProcess(hostcheck.path, [], log: log)
+
+        let devStatus = try await captureProcess("/usr/sbin/DevToolsSecurity", ["-status"])
+        guard devStatus.localizedCaseInsensitiveContains("enabled") else {
+            throw PatchEngineError.prerequisiteMissing("Developer Tools mode is disabled. Click Enable next to Dev Mode first.")
+        }
 
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("bridgeboost-preflight.\(UUID().uuidString.prefix(8))", isDirectory: true)
         try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
@@ -384,6 +406,7 @@ actor PatchEngine {
             profile.homeURL.appendingPathComponent("Library/Logs/DiagnosticReports", isDirectory: true),
             URL(fileURLWithPath: "/Library/Logs/DiagnosticReports", isDirectory: true)
         ]
+        let (diagUser, diagHosts) = Self.personalRedactionTargets()
         var copiedReports = 0
         for dir in diagDirs where fm.fileExists(atPath: dir.path) {
             if let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) {
@@ -396,7 +419,14 @@ actor PatchEngine {
                     return d1 > d2
                 }
                 for item in matching.prefix(2) {
-                    let dst = bundleRoot.appendingPathComponent("macOS-\(item.lastPathComponent)")
+                    var safeName = item.lastPathComponent
+                    for host in diagHosts {
+                        safeName = safeName.replacingOccurrences(of: host, with: "host", options: [.caseInsensitive])
+                    }
+                    if diagUser.count >= 3 {
+                        safeName = safeName.replacingOccurrences(of: diagUser, with: "user", options: [.caseInsensitive])
+                    }
+                    let dst = bundleRoot.appendingPathComponent("macOS-\(safeName)")
                     if (try? fm.copyItem(at: item, to: dst)) != nil {
                         copiedReports += 1
                     }
@@ -406,6 +436,9 @@ actor PatchEngine {
         if copiedReports > 0 {
             log("Collected \(copiedReports) macOS DiagnosticReport(s)")
         }
+
+        Self.redactPersonalInfo(in: bundleRoot, homeURL: profile.homeURL)
+        log("Redacted local username and hostname from diagnostic files.")
 
         let desktopURL = profile.homeURL.appendingPathComponent("Desktop", isDirectory: true)
         try fm.createDirectory(at: desktopURL, withIntermediateDirectories: true)
@@ -526,6 +559,90 @@ actor PatchEngine {
 
     // MARK: - Helpers
 
+    private func copyChecked(from src: URL, to dst: URL) throws {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: src.path) else {
+            throw PatchEngineError.prerequisiteMissing("Missing required file: \(src.path)")
+        }
+        do {
+            try fm.copyItem(at: src, to: dst)
+        } catch {
+            throw PatchEngineError.prerequisiteMissing(
+                "Failed to copy \(src.lastPathComponent) (\(src.path) -> \(dst.path)): \(error.localizedDescription)"
+            )
+        }
+    }
+
+    private static func personalRedactionTargets() -> (userName: String, hostCandidates: [String]) {
+        let userName = NSUserName()
+        let fullHost = ProcessInfo.processInfo.hostName
+        let shortHost = fullHost.hasSuffix(".local") ? String(fullHost.dropLast(6)) : fullHost
+        let localizedHost = Host.current().localizedName ?? ""
+
+        var hostCandidates: [String] = []
+        for candidate in [fullHost, shortHost, localizedHost] {
+            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.count >= 4, !hostCandidates.contains(trimmed) {
+                hostCandidates.append(trimmed)
+            }
+        }
+        hostCandidates.sort { $0.count > $1.count }
+        return (userName, hostCandidates)
+    }
+
+    private static func redactPersonalInfo(in directory: URL, homeURL: URL) {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return
+        }
+
+        let (userName, hostCandidates) = personalRedactionTargets()
+        let steamIDRegex = try? NSRegularExpression(pattern: "\\b7656119\\d{10}\\b")
+
+        for case let fileURL as URL in enumerator {
+            guard let vals = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
+                  vals.isRegularFile == true,
+                  var text = try? String(contentsOf: fileURL, encoding: .utf8) else {
+                continue
+            }
+
+            let original = text
+            text = text.replacingOccurrences(of: homeURL.path, with: "/Users/<user>")
+            if !userName.isEmpty {
+                text = text.replacingOccurrences(
+                    of: "/Users/\(userName)",
+                    with: "/Users/<user>",
+                    options: [.caseInsensitive]
+                )
+                text = text.replacingOccurrences(
+                    of: "\\\\users\\\\\(userName)",
+                    with: "\\\\users\\\\<user>",
+                    options: [.caseInsensitive]
+                )
+                text = text.replacingOccurrences(
+                    of: "\\users\\\(userName)",
+                    with: "\\users\\<user>",
+                    options: [.caseInsensitive]
+                )
+            }
+            for host in hostCandidates {
+                text = text.replacingOccurrences(of: host, with: "<host>", options: [.caseInsensitive])
+            }
+            if let steamIDRegex {
+                let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
+                text = steamIDRegex.stringByReplacingMatches(in: text, range: nsRange, withTemplate: "<steam-id>")
+            }
+
+            if text != original {
+                try? text.write(to: fileURL, atomically: true, encoding: .utf8)
+            }
+        }
+    }
+
     private static func renderFinalsRun(profile: GameProfile, options: RuntimeOptions) -> String {
         let dxrDefault = options.enableDXR ? "1" : "0"
         let fullLaunchDefault = options.forceFullLaunch ? "1" : "0"
@@ -572,31 +689,51 @@ actor PatchEngine {
 
         """
 
-        if profile.usesDiscoveryINI {
-            script += """
-            case ${1:-} in
-              run|waitforexitandrun)
-                arc_prefix="$STEAM_COMPAT_DATA_PATH/pfx"
-                arc_d3dm_root="$(/usr/bin/getconf DARWIN_USER_CACHE_DIR)d3dm"
-                arc_stamp="$HOME/Library/Application Support/\(profile.isolatedRootRelPath)/shader-cache-checked"
-                if [[ -f $arc_stamp ]]; then
-                  for arc_crash in "$arc_prefix"/drive_c/users/*/AppData/Local/Discovery/Saved/Crashes/*/CrashContext.runtime-xml(N.); do
-                    [[ $arc_crash -nt $arc_stamp ]] || continue
-                    if /usr/bin/grep -q "Hang detected" "$arc_crash" 2>/dev/null; then
-                      for arc_exe in Discovery.exe Discovery-d.exe Discovery-e.exe; do
-                        [[ ! -d "$arc_d3dm_root/$arc_exe" ]] || /bin/rm -rf -- "$arc_d3dm_root/$arc_exe"
-                      done
-                      print -u2 -- "\(profile.title): the last session ended in a hang; the D3DMetal shader cache was cleared once."
-                      break
-                    fi
-                  done
-                fi
-                /usr/bin/touch -- "$arc_stamp" 2>/dev/null || true
-                ;;
-            esac
+        let cacheExeArgs = profile.d3dmCacheExeNames
+            .map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+            .joined(separator: " ")
 
+        var hangBlock = ""
+        if profile.usesDiscoveryINI {
+            hangBlock = """
+                    for arc_crash in "$arc_prefix"/drive_c/users/*/AppData/Local/Discovery/Saved/Crashes/*/CrashContext.runtime-xml(N.); do
+                      [[ $arc_crash -nt $arc_stamp ]] || continue
+                      if /usr/bin/grep -q "Hang detected" "$arc_crash" 2>/dev/null; then
+                        for arc_exe in \(cacheExeArgs); do
+                          [[ ! -d "$arc_d3dm_root/$arc_exe" ]] || /bin/rm -rf -- "$arc_d3dm_root/$arc_exe"
+                        done
+                        print -u2 -- "\(profile.title): the last session ended in a hang; the D3DMetal shader cache was cleared once."
+                        arc_cache_cleared=1
+                        break
+                      fi
+                    done
             """
         }
+
+        script += """
+        case ${1:-} in
+          run|waitforexitandrun)
+            arc_prefix="$STEAM_COMPAT_DATA_PATH/pfx"
+            arc_d3dm_root="$(/usr/bin/getconf DARWIN_USER_CACHE_DIR)d3dm"
+            arc_stamp="$HOME/Library/Application Support/\(profile.isolatedRootRelPath)/shader-cache-checked"
+            arc_wine_log="$HOME/Library/Application Support/bridgeplay/launchers/\(profile.appID)-\(profile.launcherSuffix)/bridgeplay-wine.log"
+            arc_cache_cleared=0
+            if [[ -f $arc_stamp ]]; then
+        \(hangBlock)
+              if (( ! arc_cache_cleared )) && [[ -f $arc_wine_log && $arc_wine_log -nt $arc_stamp ]]; then
+                if /usr/bin/grep -q "AGX: exceeded compiled variants footprint limit" "$arc_wine_log" 2>/dev/null; then
+                  for arc_exe in \(cacheExeArgs); do
+                    [[ ! -d "$arc_d3dm_root/$arc_exe" ]] || /bin/rm -rf -- "$arc_d3dm_root/$arc_exe"
+                  done
+                  print -u2 -- "\(profile.title): previous session hit the Apple AGX shader footprint limit; cleared D3DMetal shader cache once."
+                fi
+              fi
+            fi
+            /usr/bin/touch -- "$arc_stamp" 2>/dev/null || true
+            ;;
+        esac
+
+        """
 
         script += """
         arc_runtime="\(profile.isolatedCrossOverShellExpr)"

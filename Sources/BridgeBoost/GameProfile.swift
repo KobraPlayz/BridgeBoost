@@ -212,13 +212,17 @@ struct RuntimeOptions: Equatable, Sendable {
     var enableCodeRegions: Bool
     var enableSkinCurve: Bool
 
-    static func recommended(for profile: GameProfile, supportsRaytracing: Bool) -> RuntimeOptions {
+    static func recommended(
+        for profile: GameProfile,
+        supportsRaytracing: Bool,
+        macOSMajorVersion: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+    ) -> RuntimeOptions {
         RuntimeOptions(
             enableDXR: supportsRaytracing,
             forceFullLaunch: true,
             skipOverlayShim: true,
             diagnosticCaptureMode: false,
-            enableSyscallDispatch: true,
+            enableSyscallDispatch: macOSMajorVersion >= 27,
             enableCodeRegions: true,
             enableSkinCurve: profile.enableSkinCurveByDefault
         )

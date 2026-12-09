@@ -2,7 +2,7 @@
 
 A lightweight native macOS SwiftUI companion app that brings **zzoko's Rosetta + Wine syscall/memory/TLS compatibility stack** and custom Bridgeplay WineCX 11.17 fixes to free **Bridgeplay** + native macOS Steam — no paid CrossOver license required.
 
-> **Status: v1.0.0 Beta**
+> **Status: v1.0.0-beta.2**
 > - **Verified:** **THE FINALS** (Practice Range on Apple M2 Max, macOS 27.2, Bridgeplay WineCX 11.17 + GPTK 4.0 beta 3 D3DMetal — **90–120 FPS on Medium**, **~60 FPS on High**).
 > - **Experimental:** Live online matches for THE FINALS, M1/M3/M4/M5 chips, and custom games via **`+ Add Game...`**.
 > - **Hard Guarantee:** BridgeBoost **never modifies game binaries**, **never alters or bypasses anti-cheat**, **never touches your stock Bridgeplay installation**, and **bundles zero Apple GPTK, Bridgeplay, or game files**.
@@ -26,7 +26,7 @@ You still launch every game through **normal macOS Steam** (the green Play butto
 ## Requirements
 
 - Apple Silicon Mac (Rosetta 2 installed)
-- **macOS 27.2+** (required for the macOS Rosetta/Wine syscall optimization)
+- **macOS 27.2+** for full support including the Rosetta syscall optimization (macOS 26.x automatically defaults the optional Rosetta 27.2 syscall patch to Off and still runs Wine on normal Rosetta 2 with Wine-side memory, TLS, and DXR fixes)
 - **Bridgeplay** with the `crossover-winecx-11.17` runner installed
 - **Native macOS Steam**
 
@@ -34,17 +34,18 @@ You still launch every game through **normal macOS Steam** (the green Play butto
 
 ## Quick Start (Prebuilt Release)
 
-1. Download **`BridgeBoost-v1.0.0-beta.1-macOS.zip`** from [Releases](../../releases), unzip it, and move `BridgeBoost.app` to `/Applications`.
+1. Download **`BridgeBoost-v1.0.0-beta.2-macOS.zip`** from [Releases](../../releases), unzip it, and move `BridgeBoost.app` to `/Applications`.
 2. Because the release is ad-hoc signed (no paid Apple Developer ID), clear quarantine once if macOS blocks opening it:
    ```zsh
    xattr -cr /Applications/BridgeBoost.app
    ```
    *(Or right-click → Open / approve in System Settings → Privacy & Security → Open Anyway.)*
 3. Open **BridgeBoost**:
-   - Click **Enable** next to **Dev Mode** if disabled.
-   - Click **Install Patch**.
+   - Click **Enable** next to **Dev Mode** if disabled *(required on macOS 27.2+ for the Rosetta syscall patch)*.
+   - Click **Install Patch**. *(BridgeBoost automatically clears macOS quarantine flags from the installed runtime and Steam tool.)*
    - *(THE FINALS tip)* Disable **Enable the Steam Overlay while in-game** in Steam Properties for THE FINALS, and if `GameUserSettings.ini` exists, click **Apply Safe Defaults** in **Configuration** to turn off NVIDIA Reflex / AntiLag2 / Dynamic RTXGI on M1/M2.
 4. Restart Steam, select **`THE FINALS - Bridgeplay Patched`** under **Properties → Compatibility**, and click **Play**.
+5. **Updating later:** Starting with `v1.0.0-beta.2`, open **Configuration → App Updates** inside BridgeBoost to check for and install new versions directly (choose between **Release (Stable)** and **Beta (Pre-releases)** channels).
 
 ---
 
@@ -54,17 +55,20 @@ You still launch every game through **normal macOS Steam** (the green Play butto
 - **GPU-aware DXR defaults (`D3DM_SUPPORT_DXR=0` on M1/M2)**: Prevents D3DMetal ray-tracing PSO compile crashes (`PSOPrecompilePool`) on Apple7/Apple8 GPUs lacking hardware ray tracing, while allowing DXR on M3+ (`MTLDevice.supportsRaytracing`).
 - **Warm-start isolation (`BRIDGEPLAY_FULL_LAUNCH=1`)**: Prevents `Discovery.exe` from reusing a leftover `iscriptevaluator.exe` `wineserver`.
 - **Dynamic `BRIDGE_OPTIN_EXES` opt-in**: Both `wine-entry.c` and `finals-regions.c` read `BRIDGE_OPTIN_EXES` so custom game profiles work without recompiling native code.
+- **AGX shader-cache auto-recovery**: Automatically detects `AGX: exceeded compiled variants footprint limit` in the prior session's `bridgeplay-wine.log` and clears the D3DMetal shader cache once on the next launch.
+- **In-app GitHub updater**: Supports switching between **Release (Stable)** and **Beta (Pre-releases)** update channels, verifying bundle signatures and unsigned Rosetta payloads before restarting.
+- **Install hygiene & privacy**: Automatically clears `com.apple.quarantine` attributes from installed runtime/tool files and scrubs your local macOS username, hostname, `.diag` filenames, and Steam64 IDs from exported Diagnostic Bundles before zipping.
 
 ---
 
 ## Testing Other Games & Reporting Bugs
 
-1. Click **`+ Add Game...`** in the sidebar and enter your game name, Steam AppID, and `.exe` filename(s). *(Kernel-mode anti-cheat games like Vanguard, BattlEye, or Ricochet cannot run under Wine/Rosetta.)*
-2. Click **Install Patch** and select the new tool in Steam.
+1. Test the game on **stock Bridgeplay** first so you know how it behaves without patches. *(Kernel-mode anti-cheat games like Vanguard, BattlEye, or Ricochet cannot run under Wine/Rosetta.)*
+2. Click **`+ Add Game...`** in BridgeBoost's sidebar, enter your game name, Steam AppID, and `.exe` filename(s), click **Install Patch**, and select the new tool in Steam.
 3. If something fails or crashes:
    - Open **BridgeBoost → Diagnostics**, toggle **Diagnostic Capture Mode** ON (enables `WINEDEBUG=err+all,warn+seh,fixme-all` + `DYLD_PRINT_SEGMENTS=1` on next launch).
-   - Launch once to reproduce the issue.
-   - Click **Export Debug Bundle** to create `~/Desktop/BridgeBoost-Diagnostics-<AppID>-<timestamp>.zip`, then attach it to a [Game Compatibility Report](../../issues/new/choose).
+   - Launch once to reproduce the issue, then toggle **Diagnostic Capture Mode** back OFF for normal play.
+   - Click **Export Debug Bundle** to create `~/Desktop/BridgeBoost-Diagnostics-<AppID>-<timestamp>.zip` (usernames, hostnames, `.diag` filenames, and Steam64 IDs are automatically scrubbed before zipping), then attach it to a [Game Compatibility Report](../../issues/new/choose).
 
 ---
 

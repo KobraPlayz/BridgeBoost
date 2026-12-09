@@ -68,6 +68,20 @@ struct ContentView: View {
         } message: {
             Text("Removes \"\(vm.selectedProfile.title)\" from BridgeBoost and uninstalls its custom Steam tool if installed.")
         }
+        .alert("Update BridgeBoost?", isPresented: $vm.confirmInstallAppUpdate) {
+            Button("Cancel", role: .cancel) {}
+            Button("Update & Restart") {
+                vm.installAppUpdate()
+            }
+        } message: {
+            if let rel = vm.availableAppUpdate {
+                let fmt = ByteCountFormatter()
+                let sizeStr = fmt.string(fromByteCount: rel.assetSizeBytes)
+                Text("Downloads \(rel.tagName) (\(rel.isPrerelease ? "Beta" : "Release"), \(sizeStr)), verifies its bundle signature, replaces BridgeBoost.app, and restarts.")
+            } else {
+                Text("No update selected.")
+            }
+        }
     }
 
     // MARK: - Sidebar
@@ -79,7 +93,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("BridgeBoost")
                         .font(.system(size: 14, weight: .bold))
-                    Text("WineCX 11.17")
+                    Text("v\(AppUpdater.currentVersionString) • WineCX 11.17")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -179,6 +193,29 @@ struct ContentView: View {
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
+
+            if let rel = vm.availableAppUpdate {
+                Button {
+                    vm.confirmInstallAppUpdate = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.caption.weight(.semibold))
+                        Text("Update: \(rel.tagName)")
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                        Spacer()
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(BluePalette.primary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(vm.isBusy)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+            }
 
             Divider().opacity(0.5)
 
@@ -430,7 +467,7 @@ struct ContentView: View {
                 title: "Shader Cache",
                 value: vm.snapshot.formattedShaderCacheSize,
                 detail: vm.snapshot.shaderCacheDirPaths.isEmpty ? "Builds on launch" : "D3DMetal Cache",
-                tint: vm.snapshot.shaderCacheBytes > 900 * 1024 * 1024 ? .orange : BluePalette.cyan,
+                tint: vm.snapshot.shaderCacheBytes > 600 * 1024 * 1024 ? .orange : BluePalette.cyan,
                 pillTitle: vm.snapshot.shaderCacheBytes > 0 ? "Clear" : nil,
                 pillDisabled: vm.isBusy || vm.snapshot.gameRunning,
                 pillAction: { vm.confirmClearCache = true }
@@ -595,8 +632,8 @@ struct ContentView: View {
                     }
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Rosetta Syscall Dispatch & NT Flags")
-                        Text("Accelerates Wine syscalls and fixes anti-cheat/DRM CPU flag checks")
+                        Text("Rosetta Syscall Patch (macOS 27.2+)")
+                        Text("Optional Rosetta 27.2 ABI patch for faster syscalls & anti-cheat CPU flags. Turning Off still runs Wine on normal Rosetta 2.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -706,6 +743,50 @@ struct ContentView: View {
                 }
             }
 
+            Section("App Updates") {
+                Picker(selection: Binding(
+                    get: { vm.updateChannel },
+                    set: { vm.setUpdateChannel($0) }
+                )) {
+                    ForEach(UpdateChannel.allCases) { ch in
+                        Text(ch.displayName).tag(ch)
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Update Channel")
+                        Text("Release stays on stable versions only. Beta includes early pre-releases.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(vm.isBusy)
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("BridgeBoost v\(AppUpdater.currentVersionString)")
+                        Text(updateStatusSummary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Check Now") {
+                        Task {
+                            await vm.checkForAppUpdates(silent: false)
+                        }
+                    }
+                    .disabled(vm.isBusy || vm.updateState == .checking)
+
+                    if let rel = vm.availableAppUpdate {
+                        Button("Update to \(rel.tagName)") {
+                            vm.confirmInstallAppUpdate = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(BluePalette.primary)
+                        .disabled(vm.isBusy)
+                    }
+                }
+            }
+
             Section("Maintenance") {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -756,6 +837,23 @@ struct ContentView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+    }
+
+    private var updateStatusSummary: String {
+        switch vm.updateState {
+        case .idle:
+            return "Channel: \(vm.updateChannel.displayName)"
+        case .checking:
+            return "Checking GitHub Releases..."
+        case .upToDate(_, let ch):
+            return "Up to date on \(ch.displayName)"
+        case .updateAvailable(let rel):
+            return "Update available: \(rel.tagName) (\(rel.isPrerelease ? "Beta" : "Release"))"
+        case .noReleasesForChannel(let ch):
+            return ch == .release ? "No stable release published yet" : "No pre-releases found"
+        case .failed(let msg):
+            return "Check failed: \(msg)"
+        }
     }
 
     // MARK: - Diagnostics Tab

@@ -54,8 +54,8 @@ int main(int argc, char **argv) {
     int a = snprintf(loader, sizeof(loader), "%s/../../arc-nt/runtime_loader", resolved);
     int b = snprintf(wine, sizeof(wine), "%s/wine-nt-original", resolved);
     if (a < 0 || a >= (int)sizeof(loader) || b < 0 || b >= (int)sizeof(wine)) return 2;
-    if (access(loader, X_OK) || access(wine, X_OK)) {
-        fprintf(stderr,"ARC CPU loader: paired runtime missing (self=%s loader=%s wine=%s)\n", own, loader, wine); return 2;
+    if (access(wine, X_OK)) {
+        fprintf(stderr,"ARC CPU loader: paired runtime missing (self=%s wine=%s)\n", own, wine); return 2;
     }
     const char *extra_exes = getenv("BRIDGE_OPTIN_EXES");
     int opted = 0;
@@ -66,11 +66,21 @@ int main(int argc, char **argv) {
             !strcasecmp(name, "runtime_probe.exe") ||
             match_optin_list(name, extra_exes)) opted = 1;
     }
-    if (!opted) {
+    const char *use_aot = getenv("ARC_NT_USE_AOT");
+    const char *use_syscall = getenv("ARC_WINE_SYSCALL_DISPATCH");
+    int cpu_loader_enabled = 1;
+    if ((use_aot && !strcmp(use_aot, "0")) &&
+        (!use_syscall || !strcmp(use_syscall, "0"))) {
+        cpu_loader_enabled = 0;
+    }
+    if (!opted || !cpu_loader_enabled) {
         unsetenv("ARC_NT_CPU_FIX");
         argv[0] = wine;
         execv(wine, argv);
         perror("THE FINALS stock CPU path"); return 2;
+    }
+    if (access(loader, X_OK)) {
+        fprintf(stderr,"ARC CPU loader: paired runtime missing (self=%s loader=%s wine=%s)\n", own, loader, wine); return 2;
     }
     const char *dyld = getenv("DYLD_INSERT_LIBRARIES");
     if (dyld && *dyld && setenv("ARC_NT_LAB_TARGET_DYLD", dyld, 1)) return 2;

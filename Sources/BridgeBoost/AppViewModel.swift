@@ -26,9 +26,20 @@ final class AppViewModel: ObservableObject {
     @Published var confirmClearCache = false
     @Published var confirmUninstall = false
     @Published var confirmDeleteProfile = false
+    @Published var updateChannel: UpdateChannel
+    @Published var updateState: UpdateCheckResult = .idle
+    @Published var confirmInstallAppUpdate = false
 
     private let engine = PatchEngine()
+    private let updater = AppUpdater()
     private var suppressOptionWrite = false
+
+    var availableAppUpdate: AppReleaseInfo? {
+        if case .updateAvailable(let info) = updateState {
+            return info
+        }
+        return nil
+    }
 
     var selectedProfile: GameProfile {
         profiles.first(where: { $0.id == selectedProfileID }) ?? profiles[0]
@@ -39,14 +50,20 @@ final class AppViewModel: ObservableObject {
         let first = loadedProfiles[0]
         let payload = PatchEngine.resolvePayloadURL()
         let initialSnapshot = SystemInspector.collect(profile: first, payloadURL: payload)
+        let savedChannel = UpdateChannel.loadSaved()
         self.profiles = loadedProfiles
         self.selectedProfileID = first.id
         self.snapshot = initialSnapshot
+        self.updateChannel = savedChannel
         self.options = RuntimeOptions.load(
             from: first.finalsRunURL,
             profile: first,
             supportsRaytracing: initialSnapshot.supportsRaytracing
         )
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await self?.checkForAppUpdates(silent: true)
+        }
     }
 
     func selectProfile(_ id: String) {
@@ -194,6 +211,57 @@ final class AppViewModel: ObservableObject {
             try await engine.uninstallPatch(profile: prof, log: logger)
         } successMessage: {
             "Removed isolated runtime & Steam tool. Stock Bridgeplay and game saves remain untouched."
+        }
+    }
+
+    func setUpdateChannel(_ channel: UpdateChannel) {
+        guard channel != updateChannel else { return }
+        updateChannel = channel
+        UpdateChannel.save(channel)
+        Task {
+            await checkForAppUpdates(silent: false)
+        }
+    }
+
+    func checkForAppUpdates(silent: Bool = false) async {
+        if !silent {
+            updateState = .checking
+        }
+        let channel = updateChannel
+        let result = await updater.checkForUpdates(channel: channel)
+        updateState = result
+        guard !silent else { return }
+        switch result {
+        case .updateAvailable(let rel):
+            banner = BannerMessage(
+                kind: .info,
+                text: "BridgeBoost \(rel.tagName) (\(rel.isPrerelease ? "Beta" : "Release")) is available."
+            )
+        case .upToDate(let cur, let ch):
+            banner = BannerMessage(
+                kind: .success,
+                text: "BridgeBoost v\(cur) is up to date on the \(ch.displayName) channel."
+            )
+        case .noReleasesForChannel(let ch):
+            banner = BannerMessage(
+                kind: .info,
+                text: ch == .release
+                    ? "No stable Release published yet. Switch Update Channel to Beta to check pre-releases."
+                    : "No pre-releases found on GitHub."
+            )
+        case .failed(let msg):
+            banner = BannerMessage(kind: .error, text: "Update check failed: \(msg)")
+        case .idle, .checking:
+            break
+        }
+    }
+
+    func installAppUpdate() {
+        guard let release = availableAppUpdate else { return }
+        runTask(title: "Updating BridgeBoost to \(release.tagName)") { [updater] logger in
+            try await updater.downloadAndInstall(release: release, log: logger)
+        } successMessage: {
+            "Restarting BridgeBoost into \(release.tagName)..."
         }
     }
 

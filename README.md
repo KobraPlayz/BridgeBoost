@@ -4,7 +4,7 @@ A lightweight native macOS SwiftUI companion app that brings **zzoko's Rosetta +
 
 > **Status: v1.0.0-beta.2**
 > - **Verified:** **THE FINALS** (Practice Range on Apple M2 Max, macOS 27.2, Bridgeplay WineCX 11.17 + GPTK 4.0 beta 3 D3DMetal — **90–120 FPS on Medium**, **~60 FPS on High**).
-> - **Experimental:** Live online matches for THE FINALS, M1/M3/M4/M5 chips, and custom games via **`+ Add Game...`**.
+> - **Experimental:** Live online matches for THE FINALS, M1/M3/M4/M5 chips, and custom games via **`+ Add Game...`** — see **[COMPATIBILITY.md](COMPATIBILITY.md)** for the tested games list.
 > - **Hard Guarantee:** BridgeBoost **never modifies game binaries**, **never alters or bypasses anti-cheat**, **never touches your stock Bridgeplay installation**, and **bundles zero Apple GPTK, Bridgeplay, or game files**.
 > - **AI-Assisted Development:** Built with AI coding assistance and tested/verified hands-on on real Apple Silicon hardware (M2 Max, macOS 27.2). Contributions, code audits, and bug reports are welcome.
 
@@ -62,6 +62,8 @@ You still launch every game through **normal macOS Steam** (the green Play butto
 ---
 
 ## Testing Other Games & Reporting Bugs
+
+Check **[COMPATIBILITY.md](COMPATIBILITY.md)** first for confirmed games and community test results.
 
 1. Test the game on **stock Bridgeplay** first so you know how it behaves without patches. *(Kernel-mode anti-cheat games like Vanguard, BattlEye, or Ricochet cannot run under Wine/Rosetta.)*
 2. Click **`+ Add Game...`** in BridgeBoost's sidebar, enter your game name, Steam AppID, and `.exe` filename(s), click **Install Patch**, and select the new tool in Steam.

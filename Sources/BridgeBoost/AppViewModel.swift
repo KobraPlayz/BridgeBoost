@@ -1,0 +1,300 @@
+import AppKit
+import Foundation
+import SwiftUI
+
+struct BannerMessage: Identifiable, Equatable {
+    enum Kind {
+        case success, info, error
+    }
+
+    let id = UUID()
+    let kind: Kind
+    let text: String
+}
+
+@MainActor
+final class AppViewModel: ObservableObject {
+    @Published var profiles: [GameProfile]
+    @Published var selectedProfileID: String
+    @Published var snapshot: SystemSnapshot
+    @Published var options: RuntimeOptions
+    @Published var isBusy = false
+    @Published var activeTaskTitle = ""
+    @Published var logs: [String] = []
+    @Published var banner: BannerMessage?
+    @Published var showAddGameSheet = false
+    @Published var confirmClearCache = false
+    @Published var confirmUninstall = false
+    @Published var confirmDeleteProfile = false
+
+    private let engine = PatchEngine()
+    private var suppressOptionWrite = false
+
+    var selectedProfile: GameProfile {
+        profiles.first(where: { $0.id == selectedProfileID }) ?? profiles[0]
+    }
+
+    init() {
+        let loadedProfiles = ProfileStore.loadAll()
+        let first = loadedProfiles[0]
+        let payload = PatchEngine.resolvePayloadURL()
+        let initialSnapshot = SystemInspector.collect(profile: first, payloadURL: payload)
+        self.profiles = loadedProfiles
+        self.selectedProfileID = first.id
+        self.snapshot = initialSnapshot
+        self.options = RuntimeOptions.load(
+            from: first.finalsRunURL,
+            profile: first,
+            supportsRaytracing: initialSnapshot.supportsRaytracing
+        )
+    }
+
+    func selectProfile(_ id: String) {
+        guard id != selectedProfileID else { return }
+        selectedProfileID = id
+        banner = nil
+        refresh()
+    }
+
+    func refresh() {
+        let currentProfile = selectedProfile
+        let payload = PatchEngine.resolvePayloadURL()
+        Task.detached(priority: .userInitiated) {
+            let fresh = SystemInspector.collect(profile: currentProfile, payloadURL: payload)
+            let loadedOpts = RuntimeOptions.load(
+                from: currentProfile.finalsRunURL,
+                profile: currentProfile,
+                supportsRaytracing: fresh.supportsRaytracing
+            )
+            await MainActor.run {
+                self.snapshot = fresh
+                self.suppressOptionWrite = true
+                self.options = loadedOpts
+                self.suppressOptionWrite = false
+            }
+        }
+    }
+
+    func addCustomProfile(title: String, appID: String, executablesText: String, enableSkinCurve: Bool) {
+        let exes = executablesText
+            .components(separatedBy: CharacterSet(charactersIn: ",:\n"))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let newProfile = GameProfile.custom(
+            title: title,
+            appID: appID,
+            executables: exes,
+            enableSkinCurve: enableSkinCurve
+        )
+        profiles.append(newProfile)
+        do {
+            try ProfileStore.saveCustom(profiles)
+            selectedProfileID = newProfile.id
+            banner = BannerMessage(kind: .info, text: "Added custom profile \"\(newProfile.title)\". Click Install Patch to register its Steam tool.")
+            refresh()
+        } catch {
+            banner = BannerMessage(kind: .error, text: "Failed to save profile: \(error.localizedDescription)")
+        }
+    }
+
+    func removeSelectedCustomProfile() {
+        let target = selectedProfile
+        guard !target.isBuiltIn else { return }
+        if snapshot.installState != .notInstalled {
+            runTask(title: "Removing \(target.title) Tool & Profile") { [engine] logger in
+                try await engine.uninstallPatch(profile: target, log: logger)
+            } successMessage: { [weak self] in
+                Task { @MainActor in
+                    self?.deleteProfileRecord(target.id)
+                }
+                return "Removed \(target.title) tool and custom profile."
+            }
+        } else {
+            deleteProfileRecord(target.id)
+            banner = BannerMessage(kind: .info, text: "Removed custom profile \"\(target.title)\".")
+        }
+    }
+
+    private func deleteProfileRecord(_ id: String) {
+        profiles.removeAll { $0.id == id }
+        try? ProfileStore.saveCustom(profiles)
+        selectedProfileID = profiles[0].id
+        refresh()
+    }
+
+    func installOrUpdate() {
+        let prof = selectedProfile
+        let opts = options
+        let title: String
+        switch snapshot.installState {
+        case .notInstalled: title = "Installing \(prof.title) Patch"
+        case .updateAvailable: title = "Updating \(prof.title) Patch"
+        case .upToDate, .incomplete: title = "Rebuilding \(prof.title) Patch"
+        }
+        runTask(title: title) { [engine] logger in
+            try await engine.installOrUpdate(profile: prof, options: opts, log: logger)
+        } successMessage: {
+            "Patched runtime installed. Restart Steam if open, then select \"\(prof.toolDisplayName)\" under Properties → Compatibility."
+        }
+    }
+
+    func verifyPreflight() {
+        let prof = selectedProfile
+        runTask(title: "Running Preflight for \(prof.title)") { [engine] logger in
+            try await engine.runPreflight(profile: prof, log: logger)
+        } successMessage: {
+            "All preflight, signature, AVX=0/AVX=1, VM search, code-region, and TLS checks passed."
+        }
+    }
+
+    func exportDebugBundle() {
+        let prof = selectedProfile
+        let snap = snapshot
+        let opts = options
+        runTask(title: "Exporting Diagnostic Bundle (.zip)") { [engine] logger in
+            let zipURL = try await engine.exportDiagnosticBundle(profile: prof, snapshot: snap, options: opts, log: logger)
+            await MainActor.run {
+                NSWorkspace.shared.activateFileViewerSelecting([zipURL])
+            }
+        } successMessage: {
+            "Saved diagnostic bundle zip to your Desktop and revealed it in Finder."
+        }
+    }
+
+    func clearShaderCache() {
+        let prof = selectedProfile
+        runTask(title: "Clearing D3DMetal Shader Cache") { [engine] logger in
+            try await engine.clearShaderCache(profile: prof, log: logger)
+        } successMessage: {
+            "D3DMetal shader cache cleared. It will rebuild on next launch."
+        }
+    }
+
+    func applySafeGameSettings() {
+        let prof = selectedProfile
+        let supportsRT = snapshot.supportsRaytracing
+        runTask(title: "Applying Safe GameUserSettings.ini Defaults") { [engine] logger in
+            try await engine.applySafeGameSettings(profile: prof, supportsRaytracing: supportsRT, log: logger)
+        } successMessage: {
+            "Backed up GameUserSettings.ini and applied safe D3DMetal defaults."
+        }
+    }
+
+    func enableDevToolsSecurity() {
+        runTask(title: "Enabling Developer Tools Mode") { [engine] logger in
+            try await engine.enableDevToolsSecurity(log: logger)
+        } successMessage: {
+            "Developer Tools mode is now enabled."
+        }
+    }
+
+    func uninstallPatch() {
+        let prof = selectedProfile
+        runTask(title: "Removing \(prof.title) Patched Runtime") { [engine] logger in
+            try await engine.uninstallPatch(profile: prof, log: logger)
+        } successMessage: {
+            "Removed isolated runtime & Steam tool. Stock Bridgeplay and game saves remain untouched."
+        }
+    }
+
+    func applyOptionsChangeIfInstalled() {
+        guard !suppressOptionWrite else { return }
+        guard snapshot.installState == .upToDate || snapshot.installState == .updateAvailable else { return }
+        let prof = selectedProfile
+        let opts = options
+        runTask(title: "Updating Launch Options") { [engine] logger in
+            try await engine.updateFinalsRunOnly(profile: prof, options: opts, log: logger)
+        } successMessage: {
+            opts.diagnosticCaptureMode
+                ? "Diagnostic Capture Mode enabled for next launch. Reproduce the issue, then click Export Debug Bundle."
+                : "Updated launch configuration."
+        }
+    }
+
+    func openLogsFolder() {
+        let prof = selectedProfile
+        let candidates = [
+            prof.wineLogURL.deletingLastPathComponent(),
+            prof.steamDataURL,
+            prof.crashesDirURL
+        ]
+        for dir in candidates where FileManager.default.fileExists(atPath: dir.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([dir])
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([prof.compatRootURL])
+    }
+
+    func copyDiagnosticReport() {
+        let prof = selectedProfile
+        let lines = [
+            "BridgeBoost Diagnostic Report",
+            "Game: \(prof.title) (AppID \(prof.appID))",
+            "OS: \(snapshot.macOSVersion)",
+            "GPU: \(snapshot.gpuName) (Hardware RT: \(snapshot.supportsRaytracing))",
+            "Rosetta 2: \(snapshot.rosettaInstalled)",
+            "DevToolsSecurity: \(snapshot.devToolsEnabled)",
+            "Stock Bridgeplay: \(snapshot.stockBridgeplayInstalled)",
+            "Game Installed: \(snapshot.gameInstalled)",
+            "Patch State: \(snapshot.installState.badgeText)",
+            "Capture Mode: \(options.diagnosticCaptureMode)",
+            "D3DMetal Shader Cache: \(snapshot.formattedShaderCacheSize)",
+            "Findings:"
+        ] + snapshot.findings.map { "- [\($0.severity.label)] \($0.title): \($0.detail)" }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(lines.joined(separator: "\n"), forType: .string)
+        banner = BannerMessage(kind: .info, text: "Copied diagnostic summary to clipboard.")
+    }
+
+    func copyConsoleLogs() {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(logs.joined(separator: "\n"), forType: .string)
+        banner = BannerMessage(kind: .info, text: "Copied console output to clipboard.")
+    }
+
+    private func runTask(
+        title: String,
+        operation: @escaping @Sendable (@escaping PatchEngine.Logger) async throws -> Void,
+        successMessage: @escaping () -> String
+    ) {
+        guard !isBusy else { return }
+        isBusy = true
+        activeTaskTitle = title
+        banner = nil
+        appendLog("==> \(title)")
+
+        let logger: PatchEngine.Logger = { [weak self] line in
+            Task { @MainActor in
+                self?.appendLog(line)
+            }
+        }
+        Task {
+            do {
+                try await operation(logger)
+                await MainActor.run {
+                    self.isBusy = false
+                    self.activeTaskTitle = ""
+                    self.banner = BannerMessage(kind: .success, text: successMessage())
+                    self.refresh()
+                }
+            } catch {
+                await MainActor.run {
+                    self.isBusy = false
+                    self.activeTaskTitle = ""
+                    self.appendLog("ERROR: \(error.localizedDescription)")
+                    self.banner = BannerMessage(kind: .error, text: error.localizedDescription)
+                    self.refresh()
+                }
+            }
+        }
+    }
+
+    private func appendLog(_ line: String) {
+        logs.append(line)
+        if logs.count > 1500 {
+            logs.removeFirst(logs.count - 1500)
+        }
+    }
+}

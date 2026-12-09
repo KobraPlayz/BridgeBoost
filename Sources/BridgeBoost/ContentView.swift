@@ -40,8 +40,8 @@ struct ContentView: View {
         .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 760, idealWidth: 820, minHeight: 520, idealHeight: 580)
         .sheet(isPresented: $vm.showAddGameSheet) {
-            AddGameSheet { title, appID, exes, skinCurve in
-                vm.addCustomProfile(title: title, appID: appID, executablesText: exes, enableSkinCurve: skinCurve)
+            AddGameSheet { title, appID, exes in
+                vm.addCustomProfile(title: title, appID: appID, executablesText: exes)
             }
         }
         .alert("Clear D3DMetal Shader Cache?", isPresented: $vm.confirmClearCache) {
@@ -467,7 +467,7 @@ struct ContentView: View {
                 title: "Shader Cache",
                 value: vm.snapshot.formattedShaderCacheSize,
                 detail: vm.snapshot.shaderCacheDirPaths.isEmpty ? "Builds on launch" : "D3DMetal Cache",
-                tint: vm.snapshot.shaderCacheBytes > 600 * 1024 * 1024 ? .orange : BluePalette.cyan,
+                tint: vm.snapshot.shaderCacheBytes > 900 * 1024 * 1024 ? .orange : BluePalette.cyan,
                 pillTitle: vm.snapshot.shaderCacheBytes > 0 ? "Clear" : nil,
                 pillDisabled: vm.isBusy || vm.snapshot.gameRunning,
                 pillAction: { vm.confirmClearCache = true }
@@ -656,21 +656,23 @@ struct ContentView: View {
                 }
                 .disabled(vm.isBusy)
 
-                Toggle(isOn: Binding(
-                    get: { vm.options.enableSkinCurve },
-                    set: { val in
-                        vm.options.enableSkinCurve = val
-                        vm.applyOptionsChangeIfInstalled()
+                if vm.selectedProfile.enableSkinCurveByDefault || vm.options.enableSkinCurve {
+                    Toggle(isOn: Binding(
+                        get: { vm.options.enableSkinCurve },
+                        set: { val in
+                            vm.options.enableSkinCurve = val
+                            vm.applyOptionsChangeIfInstalled()
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Embark S12 Skin-Curve Shader Fix")
+                            Text("Structural Metal IR fix for Embark UE5 skin shaders (THE FINALS)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Embark S12 Skin-Curve Shader Fix")
-                        Text("Structural Metal IR fix for Embark UE5 skin shaders (THE FINALS)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    .disabled(vm.isBusy)
                 }
-                .disabled(vm.isBusy)
             }
 
             Section("Graphics & Launch") {
@@ -1064,9 +1066,8 @@ private struct AddGameSheet: View {
     @State private var title = ""
     @State private var appID = ""
     @State private var executables = ""
-    @State private var enableSkinCurve = false
 
-    let onAdd: (String, String, String, Bool) -> Void
+    let onAdd: (String, String, String) -> Void
 
     private var canSubmit: Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
@@ -1087,7 +1088,6 @@ private struct AddGameSheet: View {
                 TextField("Game Name (e.g. ARC Raiders)", text: $title)
                 TextField("Steam AppID (e.g. 1808500)", text: $appID)
                 TextField("Target Executables (comma-separated, e.g. PioneerGame.exe)", text: $executables)
-                Toggle("Include Embark S12 Skin-Curve Fix", isOn: $enableSkinCurve)
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
@@ -1097,7 +1097,7 @@ private struct AddGameSheet: View {
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Add Profile") {
-                    onAdd(title, appID, executables, enableSkinCurve)
+                    onAdd(title, appID, executables)
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
@@ -1106,7 +1106,7 @@ private struct AddGameSheet: View {
             }
         }
         .padding(18)
-        .frame(width: 460, height: 340)
+        .frame(width: 460, height: 300)
     }
 }
 

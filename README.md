@@ -2,7 +2,7 @@
 
 A lightweight native macOS SwiftUI companion app that brings **zzoko's Rosetta + Wine syscall/memory/TLS compatibility stack** and custom Bridgeplay WineCX 11.17 fixes to free **Bridgeplay** + native macOS Steam — no paid CrossOver license required.
 
-> **Status: v1.0.0-beta.2**
+> **Status: v1.0.0-beta.3**
 > - **Verified:** **THE FINALS** (Practice Range on Apple M2 Max, macOS 27.2, Bridgeplay WineCX 11.17 + GPTK 4.0 beta 3 D3DMetal — **90–120 FPS on Medium**, **~60 FPS on High**).
 > - **Experimental:** Live online matches for THE FINALS, M1/M3/M4/M5 chips, and custom games via **`+ Add Game...`** — see **[COMPATIBILITY.md](COMPATIBILITY.md)** for the tested games list.
 > - **Hard Guarantee:** BridgeBoost **never modifies game binaries**, **never alters or bypasses anti-cheat**, **never touches your stock Bridgeplay installation**, and **bundles zero Apple GPTK, Bridgeplay, or game files**.
@@ -17,7 +17,7 @@ You still launch every game through **normal macOS Steam** (the green Play butto
 1. **Install Bridgeplay** (provides WineCX 11.17, MSync, Apple D3DMetal, NVAPI/MetalFX).
 2. **Open BridgeBoost** → enable Developer Mode (one click) → click **Install Patch**.
    - Clones your installed Bridgeplay WineCX 11.17 runner into an isolated folder.
-   - Installs Rosetta fast syscall dispatch (`runtime_loader` + `libRuntimeRosettax87`), `ARC_VM_SEARCH` + executable memory registration + Windows-spec `NtProtectVirtualMemory` pointer probing (`finals-regions.dylib`), process-scoped `ntdll-arc.dll`, and optional S12 skin-curve correction.
+   - Installs Rosetta fast syscall dispatch (`runtime_loader` + `libRuntimeRosettax87`), `ARC_VM_SEARCH` + executable memory registration + Windows-spec `NtProtectVirtualMemory` pointer probing (`bridgeboost-regions.dylib`), process-scoped `ntdll-arc.dll`, and optional S12 skin-curve correction.
    - Dynamically patches your Bridgeplay `run` script into `run-base` and registers an isolated tool in Steam's `compatibilitytools.d`.
 3. **Restart Steam**, select the registered tool under **Properties → Compatibility** (e.g. `THE FINALS - Bridgeplay Patched`), and hit **Play**.
 
@@ -34,7 +34,7 @@ You still launch every game through **normal macOS Steam** (the green Play butto
 
 ## Quick Start (Prebuilt Release)
 
-1. Download **`BridgeBoost-v1.0.0-beta.2-macOS.zip`** from [Releases](../../releases), unzip it, and move `BridgeBoost.app` to `/Applications`.
+1. Download **`BridgeBoost-v1.0.0-beta.3-macOS.zip`** from [Releases](../../releases), unzip it, and move `BridgeBoost.app` to `/Applications`.
 2. Because the release is ad-hoc signed (no paid Apple Developer ID), clear quarantine once if macOS blocks opening it:
    ```zsh
    xattr -cr /Applications/BridgeBoost.app
@@ -51,11 +51,11 @@ You still launch every game through **normal macOS Steam** (the green Play butto
 
 ## Key Technical Fixes Included
 
-- **Windows-spec `NtProtectVirtualMemory` pointer probing (`finals-regions.dylib`)**: WineCX 11.17's Unix syscall handler dereferenced `BaseAddress`/`NumberOfBytesToProtect` without probing pointer validity, causing `Exception c0000005 in system thread` process kills on anti-cheat/runtime probes (e.g. `ntdll.so + 0x62288`). BridgeBoost's `wrap_protect` uses `mach_vm_read_overwrite` to return `STATUS_ACCESS_VIOLATION` (`0xC0000005`) cleanly instead.
+- **Windows-spec `NtProtectVirtualMemory` pointer probing (`bridgeboost-regions.dylib`)**: WineCX 11.17's Unix syscall handler dereferenced `BaseAddress`/`NumberOfBytesToProtect` without probing pointer validity, causing `Exception c0000005 in system thread` process kills on anti-cheat/runtime probes (e.g. `ntdll.so + 0x62288`). BridgeBoost's `wrap_protect` uses `mach_vm_read_overwrite` to return `STATUS_ACCESS_VIOLATION` (`0xC0000005`) cleanly instead.
 - **GPU-aware DXR defaults (`D3DM_SUPPORT_DXR=0` on M1/M2)**: Prevents D3DMetal ray-tracing PSO compile crashes (`PSOPrecompilePool`) on Apple7/Apple8 GPUs lacking hardware ray tracing, while allowing DXR on M3+ (`MTLDevice.supportsRaytracing`).
-- **Warm-start isolation (`BRIDGEPLAY_FULL_LAUNCH=1`)**: Prevents `Discovery.exe` from reusing a leftover `iscriptevaluator.exe` `wineserver`.
-- **Dynamic `BRIDGE_OPTIN_EXES` opt-in**: Both `wine-entry.c` and `finals-regions.c` read `BRIDGE_OPTIN_EXES` so custom game profiles work without recompiling native code.
-- **AGX shader-cache auto-recovery**: Automatically detects `AGX: exceeded compiled variants footprint limit` in the prior session's `bridgeplay-wine.log` and clears the D3DMetal shader cache once on the next launch.
+- **Warm-start isolation (`BRIDGEPLAY_FULL_LAUNCH=1`)**: Prevents reusing a leftover `iscriptevaluator.exe` `wineserver`.
+- **Dynamic `BRIDGE_OPTIN_EXES` opt-in**: Both `wine-entry.c` and `bridgeboost-regions.c` read `BRIDGE_OPTIN_EXES` so custom game profiles work without recompiling native code.
+- **UE hang shader-cache auto-recovery**: Automatically detects `Hang detected` in Unreal `CrashContext.runtime-xml` logs and clears the D3DMetal shader cache once on the next launch (leaving normal warm caches intact).
 - **In-app GitHub updater**: Supports switching between **Release (Stable)** and **Beta (Pre-releases)** update channels, verifying bundle signatures and unsigned Rosetta payloads before restarting.
 - **Install hygiene & privacy**: Automatically clears `com.apple.quarantine` attributes from installed runtime/tool files and scrubs your local macOS username, hostname, `.diag` filenames, and Steam64 IDs from exported Diagnostic Bundles before zipping.
 

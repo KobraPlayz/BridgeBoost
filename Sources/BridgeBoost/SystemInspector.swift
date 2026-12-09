@@ -115,7 +115,7 @@ enum SystemInspector {
         let iniCheck = profile.usesDiscoveryINI
             ? inspectGameUserSettings(url: profile.gameUserSettingsURL, supportsRT: supportsRT)
             : []
-        let crashSummary = inspectLatestCrash(crashesDir: profile.crashesDirURL, wineLog: profile.wineLogURL)
+        let crashSummary = inspectLatestCrash(profile: profile)
         let findings = buildFindings(
             profile: profile,
             macOSMajorVersion: osVer.majorVersion,
@@ -190,23 +190,30 @@ enum SystemInspector {
         if !runtimeExists && !toolExists {
             return .notInstalled
         }
-        let requiredFiles = [
+
+        let hasLegacyLayout = fm.fileExists(atPath: profile.legacyFinalsRunURL.path)
+            || fm.fileExists(atPath: profile.legacyRegionsDylibURL.path)
+
+        let baseRequired = [
             profile.installedToolDirURL.appendingPathComponent("run"),
-            profile.installedToolDirURL.appendingPathComponent("finals-run"),
             profile.installedToolDirURL.appendingPathComponent("run-base"),
             profile.installedToolDirURL.appendingPathComponent("compatibilitytool.vdf"),
             profile.isolatedCrossOverURL.appendingPathComponent("lib/arc-nt/runtime_loader"),
             profile.isolatedCrossOverURL.appendingPathComponent("lib/arc-nt/libRuntimeRosettax87"),
             profile.isolatedCrossOverURL.appendingPathComponent("lib/wine/x86_64-unix/wine"),
             profile.isolatedCrossOverURL.appendingPathComponent("lib/wine/x86_64-unix/wine-nt-original"),
-            profile.isolatedCrossOverURL.appendingPathComponent("lib/wine/x86_64-windows/ntdll-arc.dll"),
-            profile.isolatedCrossOverURL.appendingPathComponent("lib/arc-preview/finals-regions.dylib")
+            profile.isolatedCrossOverURL.appendingPathComponent("lib/wine/x86_64-windows/ntdll-arc.dll")
         ]
-        for file in requiredFiles where !fm.fileExists(atPath: file.path) {
+        for file in baseRequired where !fm.fileExists(atPath: file.path) {
             return .incomplete("Missing \(file.lastPathComponent)")
         }
+
+        if !fm.fileExists(atPath: profile.launchScriptURL.path) || !fm.fileExists(atPath: profile.installedRegionsDylibURL.path) {
+            return hasLegacyLayout ? .updateAvailable : .incomplete("Missing bridgeboost-run or bridgeboost-regions.dylib")
+        }
+
         if let payloadURL {
-            if let a = sha256Hex(url: payloadURL.appendingPathComponent("finals-regions.dylib")),
+            if let a = sha256Hex(url: payloadURL.appendingPathComponent("bridgeboost-regions.dylib")),
                let b = sha256Hex(url: profile.installedRegionsDylibURL),
                a != b {
                 return .updateAvailable
@@ -238,33 +245,18 @@ enum SystemInspector {
         return issues
     }
 
-    private static func inspectLatestCrash(crashesDir: URL, wineLog: URL) -> String? {
-        let fm = FileManager.default
-        if let wineText = try? String(contentsOf: wineLog, encoding: .utf8) {
-            if wineText.contains("Exception c0000005 in system thread") {
-                return "Native Unix-thread access violation seen in wine log — enable Capture Mode or Update Patch"
-            }
-            if wineText.contains("AGX: exceeded compiled variants footprint limit") {
-                return "AGX shader variant footprint limit logged in last session"
-            }
+    private static func inspectLatestCrash(profile: GameProfile) -> String? {
+        if let wineText = try? String(contentsOf: profile.wineLogURL, encoding: .utf8),
+           wineText.contains("Exception c0000005 in system thread") {
+            return "Native Unix-thread access violation seen in wine log — enable Capture Mode or Update Patch"
         }
-        guard let dirs = try? fm.contentsOfDirectory(
-            at: crashesDir,
-            includingPropertiesForKeys: [.contentModificationDateKey],
-            options: [.skipsHiddenFiles]
-        ) else {
+        guard let xmlURL = profile.findLatestUnrealCrashContextURL(),
+              let xml = try? String(contentsOf: xmlURL, encoding: .utf8) else {
             return nil
         }
-        let sorted = dirs.sorted {
-            let d1 = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            let d2 = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return d1 > d2
-        }
-        guard let newest = sorted.first else { return nil }
-        let xmlURL = newest.appendingPathComponent("CrashContext.runtime-xml")
-        guard let xml = try? String(contentsOf: xmlURL, encoding: .utf8) else { return nil }
         if xml.contains("Hang detected") {
-            return "Previous Unreal crash was a hang (\(newest.lastPathComponent))"
+            let folderName = xmlURL.deletingLastPathComponent().lastPathComponent
+            return "Previous Unreal crash was a hang (\(folderName))"
         }
         return nil
     }
@@ -354,7 +346,7 @@ enum SystemInspector {
                 ))
             }
         }
-        if cacheBytes > 600 * 1024 * 1024 {
+        if cacheBytes > 900 * 1024 * 1024 {
             list.append(DiagnosticFinding(
                 severity: .warning,
                 title: "D3DMetal shader cache is large",

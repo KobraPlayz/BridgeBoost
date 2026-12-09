@@ -68,9 +68,9 @@ print -r -- '2/6 Compiling native Wine entry shim & regions helper...'
 /usr/bin/codesign --force --sign - "$stage/wine"
 
 /usr/bin/clang -arch x86_64 -dynamiclib -O2 -Wall -Wextra -Werror \
-  -install_name @rpath/finals-regions.dylib \
-  "$REPO_DIR/native/finals-regions.c" -o "$stage/finals-regions.dylib"
-/usr/bin/codesign --force --sign - "$stage/finals-regions.dylib"
+  -install_name @rpath/bridgeboost-regions.dylib \
+  "$REPO_DIR/native/bridgeboost-regions.c" -o "$stage/bridgeboost-regions.dylib"
+/usr/bin/codesign --force --sign - "$stage/bridgeboost-regions.dylib"
 
 print -r -- '3/6 Building BridgeBoost SwiftUI executable...'
 (cd "$REPO_DIR" && /usr/bin/swift build -c release)
@@ -114,9 +114,9 @@ stage_payload="$stage_res/Payload"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0.0-beta.2</string>
+  <string>1.0.0-beta.3</string>
   <key>CFBundleVersion</key>
-  <string>2</string>
+  <string>3</string>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.utilities</string>
   <key>LSMinimumSystemVersion</key>
@@ -132,7 +132,7 @@ PLIST
 /bin/cp -p -- "$stage/wine" "$stage_payload/wine"
 /bin/cp -p -- "$cpu_out/runtime_loader" "$stage_payload/runtime_loader"
 /bin/cp -p -- "$cpu_out/libRuntimeRosettax87" "$stage_payload/libRuntimeRosettax87"
-/bin/cp -p -- "$stage/finals-regions.dylib" "$stage_payload/finals-regions.dylib"
+/bin/cp -p -- "$stage/bridgeboost-regions.dylib" "$stage_payload/bridgeboost-regions.dylib"
 /bin/cp -p -- "$UPSTREAM_SUPPORT/skin-curve/finals-skin-curve.dylib" "$stage_payload/finals-skin-curve/finals-skin-curve.dylib"
 /bin/cp -p -- "$UPSTREAM_SUPPORT/skin-curve/env.zsh" "$stage_payload/finals-skin-curve/env.zsh"
 /bin/cp -p -- "$REPO_DIR/native/wine-entitlements.plist" "$stage_payload/wine-entitlements.plist"
@@ -148,7 +148,7 @@ PLIST
 /bin/cp -p -- "$REPO_DIR/LICENSES/"* "$stage_payload/licenses/"
 
 # CRITICAL: keep libRuntimeRosettax87 unsigned (0644 data payload until installed with 0755).
-/bin/chmod 755 "$stage_payload/wine" "$stage_payload/runtime_loader" "$stage_payload/finals-regions.dylib" "$stage_payload/finals-skin-curve/finals-skin-curve.dylib" "$stage_payload/preflight/hostcheck" "$stage_payload/preflight/bounded-run"
+/bin/chmod 755 "$stage_payload/wine" "$stage_payload/runtime_loader" "$stage_payload/bridgeboost-regions.dylib" "$stage_payload/finals-skin-curve/finals-skin-curve.dylib" "$stage_payload/preflight/hostcheck" "$stage_payload/preflight/bounded-run"
 /bin/chmod 644 "$stage_payload/libRuntimeRosettax87" "$stage_payload/finals-skin-curve/env.zsh" "$stage_payload/wine-entitlements.plist" "$stage_payload/patch-winecx-tls.py" "$stage_payload/patch-run-base.py" "$stage_payload/preflight/"*.exe "$stage_payload/licenses/"*
 
 print -r -- '6/6 Code-signing BridgeBoost.app (without --deep so libRuntimeRosettax87 remains unsigned)...'

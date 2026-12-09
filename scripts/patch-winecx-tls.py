@@ -58,7 +58,7 @@ def main() -> None:
         "after": bytes(patched[PATCH_OFFSET : PATCH_OFFSET + 2]).hex(),
         "original_sha256": digest,
         "patched_sha256": hashlib.sha256(patched).hexdigest(),
-        "scope": "Selected by finals-regions.dylib only for opted-in THE FINALS / probe processes",
+        "scope": "Selected by bridgeboost-regions.dylib only for opted-in BridgeBoost / probe processes",
     }
     print(json.dumps(record, indent=2))
 

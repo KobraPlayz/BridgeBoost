@@ -77,7 +77,7 @@ int main(int argc, char **argv) {
         unsetenv("ARC_NT_CPU_FIX");
         argv[0] = wine;
         execv(wine, argv);
-        perror("THE FINALS stock CPU path"); return 2;
+        perror("BridgeBoost stock CPU path"); return 2;
     }
     if (access(loader, X_OK)) {
         fprintf(stderr,"ARC CPU loader: paired runtime missing (self=%s loader=%s wine=%s)\n", own, loader, wine); return 2;

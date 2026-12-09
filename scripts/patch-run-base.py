@@ -22,11 +22,11 @@ def main() -> None:
     src = Path(sys.argv[1]).expanduser().resolve()
     dst = Path(sys.argv[2]).expanduser()
     cx_root_expr = sys.argv[3]
-    launcher_suffix = sys.argv[4] if len(sys.argv) == 5 else "finals-bridgeplay-patched"
+    launcher_suffix = sys.argv[4] if len(sys.argv) == 5 else "bridgeboost-patched"
 
     text = src.read_text(encoding="utf-8")
 
-    # 1. Support finals-flavor alongside flavor.
+    # 1. Support bridgeboost-flavor (and legacy finals-flavor) alongside flavor.
     text = replace_once(
         text,
         'if [ -n "$np_tool_dir" ] && [ -r "$np_tool_dir/flavor" ]; then\n'
@@ -34,6 +34,8 @@ def main() -> None:
         "fi",
         'if [ -n "$np_tool_dir" ] && [ -r "$np_tool_dir/flavor" ]; then\n'
         '  read -r np_flavor < "$np_tool_dir/flavor" || np_flavor=""\n'
+        'elif [ -n "$np_tool_dir" ] && [ -r "$np_tool_dir/bridgeboost-flavor" ]; then\n'
+        '  read -r np_flavor < "$np_tool_dir/bridgeboost-flavor" || np_flavor=""\n'
         'elif [ -n "$np_tool_dir" ] && [ -r "$np_tool_dir/finals-flavor" ]; then\n'
         '  read -r np_flavor < "$np_tool_dir/finals-flavor" || np_flavor=""\n'
         "fi",
@@ -58,7 +60,7 @@ def main() -> None:
         f'CX_ROOT="{cx_root_expr}"\n'
         "export CX_ROOT\n"
         'export ARC_NT_WINE_DIR="$CX_ROOT/lib/wine/x86_64-unix"\n'
-        'export ARC_PREVIEW_HELPER_PATH="$CX_ROOT/lib/arc-preview/finals-regions.dylib"\n'
+        'export ARC_PREVIEW_HELPER_PATH="$CX_ROOT/lib/arc-preview/bridgeboost-regions.dylib"\n'
         'export ARC_PREVIEW_NTDLL_PATH="$CX_ROOT/lib/wine/x86_64-windows/ntdll-arc.dll"\n'
         'export CX_APPLEGPTK_LIBD3DSHARED_PATH="$CX_ROOT/lib/external/libd3dshared.dylib"\n'
         'export D3DMETAL_FRAMEWORK_PATH="$CX_ROOT/lib/external/D3DMetal.framework/D3DMetal"',
@@ -121,13 +123,13 @@ def main() -> None:
         "preserve-private-wine-shim",
     )
 
-    # 6. Gate overlay-shim.dylib & inject finals-regions.dylib + optional dyld diagnostic in launcher.
+    # 6. Gate overlay-shim.dylib & inject bridgeboost-regions.dylib + optional dyld diagnostic in launcher.
     text = replace_once(
         text,
         'if [ -n "\\$STEAM_DYLD_INSERT_LIBRARIES" ]; then\n'
         '  if [ -f "\\$shim" ]; then',
         'if [ -n "\\$STEAM_DYLD_INSERT_LIBRARIES" ]; then\n'
-        '  if [ -f "\\$shim" ] && [ "\\${FINALS_SKIP_OVERLAY_SHIM:-0}" != 1 ]; then',
+        '  if [ -f "\\$shim" ] && [ "\\${BRIDGEBOOST_SKIP_OVERLAY_SHIM:-\\${FINALS_SKIP_OVERLAY_SHIM:-0}}" != 1 ]; then',
         "gate-overlay-shim",
     )
     text = replace_once(
@@ -140,7 +142,7 @@ def main() -> None:
         "  fi\n"
         '  export DYLD_INSERT_LIBRARIES="\\$ARC_PREVIEW_HELPER_PATH\\${DYLD_INSERT_LIBRARIES:+:\\$DYLD_INSERT_LIBRARIES}"\n'
         "fi\n"
-        'if [ "\\${FINALS_DYLD_DIAG:-0}" = 1 ]; then\n'
+        'if [ "\\${BRIDGEBOOST_DYLD_DIAG:-\\${FINALS_DYLD_DIAG:-0}}" = 1 ]; then\n'
         "  export DYLD_PRINT_SEGMENTS=1\n"
         "fi\n"
         '[ -n "\\$NOTPROTON_GAME_CWD" ] && cd "\\$NOTPROTON_GAME_CWD"',
@@ -176,8 +178,8 @@ def main() -> None:
         '  --env ARC_PREVIEW_HELPER_PATH="$ARC_PREVIEW_HELPER_PATH" \\\n'
         '  --env ARC_PREVIEW_NTDLL_PATH="$ARC_PREVIEW_NTDLL_PATH" \\\n'
         '  --env D3DMETAL_FRAMEWORK_PATH="$D3DMETAL_FRAMEWORK_PATH" \\\n'
-        '  --env FINALS_SKIP_OVERLAY_SHIM="${FINALS_SKIP_OVERLAY_SHIM:-0}" \\\n'
-        '  --env FINALS_DYLD_DIAG="${FINALS_DYLD_DIAG:-0}" \\\n',
+        '  --env BRIDGEBOOST_SKIP_OVERLAY_SHIM="${BRIDGEBOOST_SKIP_OVERLAY_SHIM:-${FINALS_SKIP_OVERLAY_SHIM:-0}}" \\\n'
+        '  --env BRIDGEBOOST_DYLD_DIAG="${BRIDGEBOOST_DYLD_DIAG:-${FINALS_DYLD_DIAG:-0}}" \\\n',
         "explicit-env-flags",
     )
 

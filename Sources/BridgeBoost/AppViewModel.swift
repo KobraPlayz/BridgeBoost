@@ -56,7 +56,7 @@ final class AppViewModel: ObservableObject {
         self.snapshot = initialSnapshot
         self.updateChannel = savedChannel
         self.options = RuntimeOptions.load(
-            from: first.finalsRunURL,
+            from: first.launchScriptURL,
             profile: first,
             supportsRaytracing: initialSnapshot.supportsRaytracing
         )
@@ -79,7 +79,7 @@ final class AppViewModel: ObservableObject {
         Task.detached(priority: .userInitiated) {
             let fresh = SystemInspector.collect(profile: currentProfile, payloadURL: payload)
             let loadedOpts = RuntimeOptions.load(
-                from: currentProfile.finalsRunURL,
+                from: currentProfile.launchScriptURL,
                 profile: currentProfile,
                 supportsRaytracing: fresh.supportsRaytracing
             )
@@ -92,7 +92,7 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    func addCustomProfile(title: String, appID: String, executablesText: String, enableSkinCurve: Bool) {
+    func addCustomProfile(title: String, appID: String, executablesText: String) {
         let exes = executablesText
             .components(separatedBy: CharacterSet(charactersIn: ",:\n"))
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -101,7 +101,7 @@ final class AppViewModel: ObservableObject {
             title: title,
             appID: appID,
             executables: exes,
-            enableSkinCurve: enableSkinCurve
+            enableSkinCurve: false
         )
         profiles.append(newProfile)
         do {
@@ -271,7 +271,7 @@ final class AppViewModel: ObservableObject {
         let prof = selectedProfile
         let opts = options
         runTask(title: "Updating Launch Options") { [engine] logger in
-            try await engine.updateFinalsRunOnly(profile: prof, options: opts, log: logger)
+            try await engine.updateLaunchScriptOnly(profile: prof, options: opts, log: logger)
         } successMessage: {
             opts.diagnosticCaptureMode
                 ? "Diagnostic Capture Mode enabled for next launch. Reproduce the issue, then click Export Debug Bundle."
@@ -281,11 +281,13 @@ final class AppViewModel: ObservableObject {
 
     func openLogsFolder() {
         let prof = selectedProfile
-        let candidates = [
+        var candidates = [
             prof.wineLogURL.deletingLastPathComponent(),
-            prof.steamDataURL,
-            prof.crashesDirURL
+            prof.steamDataURL
         ]
+        if let crashDir = prof.findLatestUnrealCrashContextURL()?.deletingLastPathComponent() {
+            candidates.append(crashDir)
+        }
         for dir in candidates where FileManager.default.fileExists(atPath: dir.path) {
             NSWorkspace.shared.activateFileViewerSelecting([dir])
             return

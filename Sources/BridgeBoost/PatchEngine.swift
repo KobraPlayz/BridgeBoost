@@ -115,8 +115,8 @@ actor PatchEngine {
         try copyChecked(from: payload.appendingPathComponent("libRuntimeRosettax87"), to: x87Dst)
         try await runProcess("/bin/chmod", ["755", runtimeLoaderDst.path, x87Dst.path], log: log)
 
-        let regionsDst = arcPreviewDir.appendingPathComponent("finals-regions.dylib")
-        try copyChecked(from: payload.appendingPathComponent("finals-regions.dylib"), to: regionsDst)
+        let regionsDst = arcPreviewDir.appendingPathComponent("bridgeboost-regions.dylib")
+        try copyChecked(from: payload.appendingPathComponent("bridgeboost-regions.dylib"), to: regionsDst)
         try await runProcess("/bin/chmod", ["755", regionsDst.path], log: log)
 
         let skinDylibDst = skinDir.appendingPathComponent("finals-skin-curve.dylib")
@@ -169,14 +169,14 @@ actor PatchEngine {
             profile.launcherSuffix
         ], log: log)
 
-        let stagedFinalsRun = toolStageDir.appendingPathComponent("finals-run")
-        try Self.renderFinalsRun(profile: profile, options: options).write(to: stagedFinalsRun, atomically: true, encoding: .utf8)
+        let stagedLaunchScript = toolStageDir.appendingPathComponent("bridgeboost-run")
+        try Self.renderLaunchScript(profile: profile, options: options).write(to: stagedLaunchScript, atomically: true, encoding: .utf8)
 
         let stagedRun = toolStageDir.appendingPathComponent("run")
         let runShim = """
         #!/bin/zsh
         # BridgeBoost compatibility entry point (\(profile.title))
-        exec "${0:A:h}/finals-run" "$@"
+        exec "${0:A:h}/bridgeboost-run" "$@"
         """
         try (runShim + "\n").write(to: stagedRun, atomically: true, encoding: .utf8)
 
@@ -206,16 +206,16 @@ actor PatchEngine {
         """
         try (manifestVDF + "\n").write(to: toolStageDir.appendingPathComponent("toolmanifest.vdf"), atomically: true, encoding: .utf8)
         try (profile.bridgeplayBuildID + "\n").write(to: toolStageDir.appendingPathComponent("build"), atomically: true, encoding: .utf8)
-        try ("rosetta\n").write(to: toolStageDir.appendingPathComponent("finals-flavor"), atomically: true, encoding: .utf8)
+        try ("rosetta\n").write(to: toolStageDir.appendingPathComponent("bridgeboost-flavor"), atomically: true, encoding: .utf8)
 
         let stockAlerts = profile.stockBridgeplayToolURL.appendingPathComponent("bridgeplay-alerts.tsv")
         if fm.fileExists(atPath: stockAlerts.path) {
             try copyChecked(from: stockAlerts, to: toolStageDir.appendingPathComponent("bridgeplay-alerts.tsv"))
         }
 
-        try await runProcess("/bin/chmod", ["755", stagedRun.path, stagedFinalsRun.path, stagedRunBase.path], log: log)
+        try await runProcess("/bin/chmod", ["755", stagedRun.path, stagedLaunchScript.path, stagedRunBase.path], log: log)
         try await runProcess("/bin/sh", ["-n", stagedRunBase.path], log: log)
-        try await runProcess("/bin/zsh", ["-n", stagedRun.path, stagedFinalsRun.path], log: log)
+        try await runProcess("/bin/zsh", ["-n", stagedRun.path, stagedLaunchScript.path], log: log)
         _ = await exitStatus("/usr/bin/xattr", ["-dr", "com.apple.quarantine", toolStageDir.path])
 
         log("Activating isolated runtime and Steam compatibility tool...")
@@ -228,20 +228,23 @@ actor PatchEngine {
         log("Install complete: \(profile.toolDisplayName) (opt-in exes: \(profile.optInExesEnvValue))")
     }
 
-    func updateFinalsRunOnly(profile: GameProfile, options: RuntimeOptions, log: @escaping Logger) async throws {
+    func updateLaunchScriptOnly(profile: GameProfile, options: RuntimeOptions, log: @escaping Logger) async throws {
         let fm = FileManager.default
         guard fm.fileExists(atPath: profile.installedToolDirURL.path) else {
             throw PatchEngineError.prerequisiteMissing("Patched compatibility tool is not installed yet.")
         }
-        let tempFile = profile.installedToolDirURL.appendingPathComponent(".finals-run.tmp")
+        let targetURL = fm.fileExists(atPath: profile.launchScriptURL.path) || !fm.fileExists(atPath: profile.legacyFinalsRunURL.path)
+            ? profile.launchScriptURL
+            : profile.legacyFinalsRunURL
+        let tempFile = profile.installedToolDirURL.appendingPathComponent(".bridgeboost-run.tmp")
         defer { try? fm.removeItem(at: tempFile) }
 
-        let content = Self.renderFinalsRun(profile: profile, options: options)
+        let content = Self.renderLaunchScript(profile: profile, options: options)
         try content.write(to: tempFile, atomically: true, encoding: .utf8)
         try await runProcess("/bin/chmod", ["755", tempFile.path], log: log)
         try await runProcess("/bin/zsh", ["-n", tempFile.path], log: log)
 
-        _ = try fm.replaceItemAt(profile.finalsRunURL, withItemAt: tempFile)
+        _ = try fm.replaceItemAt(targetURL, withItemAt: tempFile)
         log("Updated launch configuration for \(profile.title).")
     }
 
@@ -265,7 +268,7 @@ actor PatchEngine {
         let wineOrig = runtime.appendingPathComponent("lib/wine/x86_64-unix/wine-nt-original").path
         let loader = runtime.appendingPathComponent("lib/arc-nt/runtime_loader").path
         let x87 = runtime.appendingPathComponent("lib/arc-nt/libRuntimeRosettax87").path
-        let regions = runtime.appendingPathComponent("lib/arc-preview/finals-regions.dylib").path
+        let regions = runtime.appendingPathComponent("lib/arc-preview/bridgeboost-regions.dylib").path
         let skin = runtime.appendingPathComponent("lib/finals-skin-curve/finals-skin-curve.dylib").path
         for p in [wineBin, wineOrig, loader, regions, skin] {
             try await runProcess("/usr/bin/codesign", ["--verify", p], log: log)
@@ -369,50 +372,53 @@ actor PatchEngine {
 
         try summary.joined(separator: "\n").write(to: bundleRoot.appendingPathComponent("system-summary.txt"), atomically: true, encoding: .utf8)
 
-        let filesToCollect: [(URL, String)] = [
+        var filesToCollect: [(URL, String)] = [
             (profile.bridgeplayRunLogURL, "bridgeplay-run.log"),
             (profile.wineLogURL, "bridgeplay-wine.log"),
-            (profile.skinCurveLogURL, "finals-skin-curve.log"),
-            (profile.finalsRunURL, "finals-run.txt"),
-            (profile.gameUserSettingsURL, "GameUserSettings.ini")
+            (profile.skinCurveLogURL, "finals-skin-curve.log")
         ]
+        if fm.fileExists(atPath: profile.launchScriptURL.path) {
+            filesToCollect.append((profile.launchScriptURL, "bridgeboost-run.txt"))
+        } else if fm.fileExists(atPath: profile.legacyFinalsRunURL.path) {
+            filesToCollect.append((profile.legacyFinalsRunURL, "finals-run.txt"))
+        }
+        if profile.usesDiscoveryINI {
+            filesToCollect.append((profile.gameUserSettingsURL, "GameUserSettings.ini"))
+        }
         for (src, dstName) in filesToCollect where fm.fileExists(atPath: src.path) {
             try? fm.copyItem(at: src, to: bundleRoot.appendingPathComponent(dstName))
             log("Collected \(dstName)")
         }
 
-        // Latest Unreal CrashContext.runtime-xml if present.
-        if let crashDirs = try? fm.contentsOfDirectory(
-            at: profile.crashesDirURL,
-            includingPropertiesForKeys: [.contentModificationDateKey],
-            options: [.skipsHiddenFiles]
-        ) {
-            let sorted = crashDirs.sorted {
-                let d1 = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                let d2 = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                return d1 > d2
-            }
-            if let newest = sorted.first {
-                let xml = newest.appendingPathComponent("CrashContext.runtime-xml")
-                if fm.fileExists(atPath: xml.path) {
-                    try? fm.copyItem(at: xml, to: bundleRoot.appendingPathComponent("latest-CrashContext.runtime-xml"))
-                    log("Collected latest Unreal crash context (\(newest.lastPathComponent))")
-                }
-            }
+        // Latest Unreal CrashContext.runtime-xml across any AppData/Local/<Game>/Saved/Crashes folder.
+        if let xml = profile.findLatestUnrealCrashContextURL(), fm.fileExists(atPath: xml.path) {
+            let crashFolder = xml.deletingLastPathComponent().lastPathComponent
+            try? fm.copyItem(at: xml, to: bundleRoot.appendingPathComponent("latest-CrashContext.runtime-xml"))
+            log("Collected latest Unreal crash context (\(crashFolder))")
         }
 
-        // Recent macOS DiagnosticReports for wine / runtime_loader if readable.
+        // Recent macOS DiagnosticReports for wine, runtime_loader, or target game executables.
         let diagDirs = [
             profile.homeURL.appendingPathComponent("Library/Logs/DiagnosticReports", isDirectory: true),
             URL(fileURLWithPath: "/Library/Logs/DiagnosticReports", isDirectory: true)
         ]
+        var diagMatchTokens = ["wine", "runtime_loader"]
+        for exe in profile.executableNames {
+            var base = exe.lowercased()
+            if base.hasSuffix(".exe") {
+                base.removeLast(4)
+            }
+            if base.count >= 3 && base != "game" && !diagMatchTokens.contains(base) {
+                diagMatchTokens.append(base)
+            }
+        }
         let (diagUser, diagHosts) = Self.personalRedactionTargets()
         var copiedReports = 0
         for dir in diagDirs where fm.fileExists(atPath: dir.path) {
             if let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) {
-                let matching = items.filter {
-                    let n = $0.lastPathComponent.lowercased()
-                    return n.contains("wine") || n.contains("runtime_loader") || n.contains("discovery")
+                let matching = items.filter { item in
+                    let n = item.lastPathComponent.lowercased()
+                    return diagMatchTokens.contains { n.contains($0) }
                 }.sorted {
                     let d1 = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
                     let d2 = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
@@ -643,7 +649,7 @@ actor PatchEngine {
         }
     }
 
-    private static func renderFinalsRun(profile: GameProfile, options: RuntimeOptions) -> String {
+    private static func renderLaunchScript(profile: GameProfile, options: RuntimeOptions) -> String {
         let dxrDefault = options.enableDXR ? "1" : "0"
         let fullLaunchDefault = options.forceFullLaunch ? "1" : "0"
         let wineDebugDefault = options.diagnosticCaptureMode ? "err+all,warn+seh,fixme-all" : "-all"
@@ -693,41 +699,23 @@ actor PatchEngine {
             .map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }
             .joined(separator: " ")
 
-        var hangBlock = ""
-        if profile.usesDiscoveryINI {
-            hangBlock = """
-                    for arc_crash in "$arc_prefix"/drive_c/users/*/AppData/Local/Discovery/Saved/Crashes/*/CrashContext.runtime-xml(N.); do
-                      [[ $arc_crash -nt $arc_stamp ]] || continue
-                      if /usr/bin/grep -q "Hang detected" "$arc_crash" 2>/dev/null; then
-                        for arc_exe in \(cacheExeArgs); do
-                          [[ ! -d "$arc_d3dm_root/$arc_exe" ]] || /bin/rm -rf -- "$arc_d3dm_root/$arc_exe"
-                        done
-                        print -u2 -- "\(profile.title): the last session ended in a hang; the D3DMetal shader cache was cleared once."
-                        arc_cache_cleared=1
-                        break
-                      fi
-                    done
-            """
-        }
-
         script += """
         case ${1:-} in
           run|waitforexitandrun)
             arc_prefix="$STEAM_COMPAT_DATA_PATH/pfx"
             arc_d3dm_root="$(/usr/bin/getconf DARWIN_USER_CACHE_DIR)d3dm"
             arc_stamp="$HOME/Library/Application Support/\(profile.isolatedRootRelPath)/shader-cache-checked"
-            arc_wine_log="$HOME/Library/Application Support/bridgeplay/launchers/\(profile.appID)-\(profile.launcherSuffix)/bridgeplay-wine.log"
-            arc_cache_cleared=0
             if [[ -f $arc_stamp ]]; then
-        \(hangBlock)
-              if (( ! arc_cache_cleared )) && [[ -f $arc_wine_log && $arc_wine_log -nt $arc_stamp ]]; then
-                if /usr/bin/grep -q "AGX: exceeded compiled variants footprint limit" "$arc_wine_log" 2>/dev/null; then
+              for arc_crash in "$arc_prefix"/drive_c/users/*/AppData/Local/*/Saved/Crashes/*/CrashContext.runtime-xml(N.); do
+                [[ $arc_crash -nt $arc_stamp ]] || continue
+                if /usr/bin/grep -q "Hang detected" "$arc_crash" 2>/dev/null; then
                   for arc_exe in \(cacheExeArgs); do
                     [[ ! -d "$arc_d3dm_root/$arc_exe" ]] || /bin/rm -rf -- "$arc_d3dm_root/$arc_exe"
                   done
-                  print -u2 -- "\(profile.title): previous session hit the Apple AGX shader footprint limit; cleared D3DMetal shader cache once."
+                  print -u2 -- "\(profile.title): the last session ended in a hang; the D3DMetal shader cache was cleared once."
+                  break
                 fi
-              fi
+              done
             fi
             /usr/bin/touch -- "$arc_stamp" 2>/dev/null || true
             ;;
@@ -743,7 +731,7 @@ actor PatchEngine {
         export ARC_NT_USE_AOT="${ARC_NT_USE_AOT:-\(syscallsDefault)}"
         export ARC_WINE_SYSCALL_DISPATCH="${ARC_WINE_SYSCALL_DISPATCH:-\(syscallsDefault)}"
         export WINEDEBUG="${WINEDEBUG:-\(wineDebugDefault)}"
-        export FINALS_DYLD_DIAG="${FINALS_DYLD_DIAG:-\(dyldDiagDefault)}"
+        export BRIDGEBOOST_DYLD_DIAG="${BRIDGEBOOST_DYLD_DIAG:-${FINALS_DYLD_DIAG:-\(dyldDiagDefault)}}"
         export BRIDGEPLAY_FULL_LAUNCH="${BRIDGEPLAY_FULL_LAUNCH:-\(fullLaunchDefault)}"
         export CX_GRAPHICS_BACKEND="${CX_GRAPHICS_BACKEND:-d3dmetal}"
         export WINEMSYNC="${WINEMSYNC:-1}"
@@ -753,34 +741,34 @@ actor PatchEngine {
         if [[ -z ${BRIDGEPLAY_NVAPI+x} && -z ${NOTPROTON_NVAPI+x} ]]; then
           export BRIDGEPLAY_NVAPI=1
         fi
-        export FINALS_SKIN_CURVE_LOG="${FINALS_SKIN_CURVE_LOG:-$STEAM_COMPAT_DATA_PATH/finals-skin-curve.log}"
-        export FINALS_AUTO_SKIP_OVERLAY_SHIM="${FINALS_AUTO_SKIP_OVERLAY_SHIM:-\(overlayDefault)}"
+        export BRIDGEBOOST_AUTO_SKIP_OVERLAY_SHIM="${BRIDGEBOOST_AUTO_SKIP_OVERLAY_SHIM:-${FINALS_AUTO_SKIP_OVERLAY_SHIM:-\(overlayDefault)}}"
 
-        if [[ ( ${SteamNoOverlayUI:-0} == 1 && ${FINALS_AUTO_SKIP_OVERLAY_SHIM:-1} == 1 ) || ${FINALS_NO_OVERLAY:-0} == 1 ]]; then
-          typeset -a finals_dyld_kept=()
-          typeset finals_dyld_entry
-          for finals_dyld_entry in "${(@s/:/)${STEAM_DYLD_INSERT_LIBRARIES:-}}"; do
-            [[ -n $finals_dyld_entry ]] || continue
-            case ${finals_dyld_entry:t} in
+        if [[ ( ${SteamNoOverlayUI:-0} == 1 && ${BRIDGEBOOST_AUTO_SKIP_OVERLAY_SHIM:-1} == 1 ) || ${BRIDGEBOOST_NO_OVERLAY:-${FINALS_NO_OVERLAY:-0}} == 1 ]]; then
+          typeset -a bb_dyld_kept=()
+          typeset bb_dyld_entry
+          for bb_dyld_entry in "${(@s/:/)${STEAM_DYLD_INSERT_LIBRARIES:-}}"; do
+            [[ -n $bb_dyld_entry ]] || continue
+            case ${bb_dyld_entry:t} in
               steamloader.dylib|gameoverlayrenderer.dylib) continue ;;
             esac
-            finals_dyld_kept+=("$finals_dyld_entry")
+            bb_dyld_kept+=("$bb_dyld_entry")
           done
-          if (( ${#finals_dyld_kept} )); then
-            export STEAM_DYLD_INSERT_LIBRARIES="${(j/:/)finals_dyld_kept}"
+          if (( ${#bb_dyld_kept} )); then
+            export STEAM_DYLD_INSERT_LIBRARIES="${(j/:/)bb_dyld_kept}"
           else
             unset STEAM_DYLD_INSERT_LIBRARIES
           fi
-          unset finals_dyld_kept finals_dyld_entry
-          export FINALS_SKIP_OVERLAY_SHIM=1
+          unset bb_dyld_kept bb_dyld_entry
+          export BRIDGEBOOST_SKIP_OVERLAY_SHIM=1
         else
-          export FINALS_SKIP_OVERLAY_SHIM="${FINALS_SKIP_OVERLAY_SHIM:-0}"
+          export BRIDGEBOOST_SKIP_OVERLAY_SHIM="${BRIDGEBOOST_SKIP_OVERLAY_SHIM:-${FINALS_SKIP_OVERLAY_SHIM:-0}}"
         fi
 
         """
 
         if options.enableSkinCurve {
             script += """
+            export FINALS_SKIN_CURVE_LOG="${FINALS_SKIN_CURVE_LOG:-$STEAM_COMPAT_DATA_PATH/finals-skin-curve.log}"
             source "$arc_runtime/lib/finals-skin-curve/env.zsh" notproton
 
             """

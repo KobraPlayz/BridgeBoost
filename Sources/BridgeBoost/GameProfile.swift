@@ -117,8 +117,10 @@ struct GameProfile: Identifiable, Hashable, Codable, Sendable {
 
     var compatToolsRootURL: URL { steamRootURL.appendingPathComponent("compatibilitytools.d", isDirectory: true) }
     var installedToolDirURL: URL { compatToolsRootURL.appendingPathComponent(toolID, isDirectory: true) }
-    var finalsRunURL: URL { installedToolDirURL.appendingPathComponent("finals-run") }
-    var installedRegionsDylibURL: URL { isolatedCrossOverURL.appendingPathComponent("lib/arc-preview/finals-regions.dylib") }
+    var launchScriptURL: URL { installedToolDirURL.appendingPathComponent("bridgeboost-run") }
+    var legacyFinalsRunURL: URL { installedToolDirURL.appendingPathComponent("finals-run") }
+    var installedRegionsDylibURL: URL { isolatedCrossOverURL.appendingPathComponent("lib/arc-preview/bridgeboost-regions.dylib") }
+    var legacyRegionsDylibURL: URL { isolatedCrossOverURL.appendingPathComponent("lib/arc-preview/finals-regions.dylib") }
     var installedWineShimURL: URL { isolatedCrossOverURL.appendingPathComponent("lib/wine/x86_64-unix/wine") }
 
     var stockBridgeplayRunnerURL: URL {
@@ -134,13 +136,46 @@ struct GameProfile: Identifiable, Hashable, Codable, Sendable {
     }
     var bridgeplayRunLogURL: URL { steamDataURL.appendingPathComponent("bridgeplay-run.log") }
     var skinCurveLogURL: URL { steamDataURL.appendingPathComponent("finals-skin-curve.log") }
+    var appDataLocalURL: URL {
+        steamDataURL.appendingPathComponent("pfx/drive_c/users/steamuser/AppData/Local", isDirectory: true)
+    }
     var discoverySavedURL: URL {
-        steamDataURL.appendingPathComponent("pfx/drive_c/users/steamuser/AppData/Local/Discovery/Saved", isDirectory: true)
+        appDataLocalURL.appendingPathComponent("Discovery/Saved", isDirectory: true)
     }
     var gameUserSettingsURL: URL {
         discoverySavedURL.appendingPathComponent("Config/WindowsClient/GameUserSettings.ini")
     }
     var crashesDirURL: URL { discoverySavedURL.appendingPathComponent("Crashes", isDirectory: true) }
+
+    func findLatestUnrealCrashContextURL() -> URL? {
+        let fm = FileManager.default
+        guard let subdirs = try? fm.contentsOfDirectory(
+            at: appDataLocalURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return nil
+        }
+
+        var candidates: [(Date, URL)] = []
+        for dir in subdirs {
+            let crashes = dir.appendingPathComponent("Saved/Crashes", isDirectory: true)
+            guard let crashFolders = try? fm.contentsOfDirectory(
+                at: crashes,
+                includingPropertiesForKeys: [.contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+            ) else {
+                continue
+            }
+            for folder in crashFolders {
+                let xml = folder.appendingPathComponent("CrashContext.runtime-xml")
+                guard fm.fileExists(atPath: xml.path) else { continue }
+                let mtime = (try? xml.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                candidates.append((mtime, xml))
+            }
+        }
+        return candidates.sorted { $0.0 > $1.0 }.first?.1
+    }
 
     var optInExesEnvValue: String {
         executableNames.joined(separator: ":")
@@ -228,9 +263,11 @@ struct RuntimeOptions: Equatable, Sendable {
         )
     }
 
-    static func load(from finalsRunURL: URL, profile: GameProfile, supportsRaytracing: Bool) -> RuntimeOptions {
+    static func load(from launchScriptURL: URL, profile: GameProfile, supportsRaytracing: Bool) -> RuntimeOptions {
         var opts = RuntimeOptions.recommended(for: profile, supportsRaytracing: supportsRaytracing)
-        guard let contents = try? String(contentsOf: finalsRunURL, encoding: .utf8) else {
+        let contents = (try? String(contentsOf: launchScriptURL, encoding: .utf8))
+            ?? (try? String(contentsOf: profile.legacyFinalsRunURL, encoding: .utf8))
+        guard let contents else {
             return opts
         }
         if contents.contains("D3DM_SUPPORT_DXR:-1") {
@@ -253,12 +290,14 @@ struct RuntimeOptions: Equatable, Sendable {
         } else if contents.contains("ARC_PREVIEW_CODE_REGIONS:-1") {
             opts.enableCodeRegions = true
         }
-        if contents.contains("FINALS_AUTO_SKIP_OVERLAY_SHIM:-0") {
+        if contents.contains("BRIDGEBOOST_AUTO_SKIP_OVERLAY_SHIM:-0") || contents.contains("FINALS_AUTO_SKIP_OVERLAY_SHIM:-0") {
             opts.skipOverlayShim = false
-        } else if contents.contains("FINALS_SKIP_OVERLAY_SHIM=1") {
+        } else if contents.contains("BRIDGEBOOST_SKIP_OVERLAY_SHIM=1") || contents.contains("FINALS_SKIP_OVERLAY_SHIM=1") {
             opts.skipOverlayShim = true
         }
-        opts.diagnosticCaptureMode = contents.contains("FINALS_DYLD_DIAG:-1") || contents.contains("WINEDEBUG:-err+all")
+        opts.diagnosticCaptureMode = contents.contains("BRIDGEBOOST_DYLD_DIAG:-1")
+            || contents.contains("FINALS_DYLD_DIAG:-1")
+            || contents.contains("WINEDEBUG:-err+all")
         opts.enableSkinCurve = contents.contains("lib/finals-skin-curve/env.zsh")
         return opts
     }

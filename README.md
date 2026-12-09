@@ -2,7 +2,7 @@
 
 A lightweight native macOS SwiftUI companion app that brings **zzoko's Rosetta + Wine syscall/memory/TLS compatibility stack** and custom Bridgeplay WineCX 11.17 fixes to free **Bridgeplay** + native macOS Steam — no paid CrossOver license required.
 
-> **Status: v1.0.0-beta.3**
+> **Status: v1.0.0-beta.4**
 > - **Verified:** **THE FINALS** (Practice Range on Apple M2 Max, macOS 27.2, Bridgeplay WineCX 11.17 + GPTK 4.0 beta 3 D3DMetal — **90–120 FPS on Medium**, **~60 FPS on High**).
 > - **Experimental:** Live online matches for THE FINALS, M1/M3/M4/M5 chips, and custom games via **`+ Add Game...`** — see **[COMPATIBILITY.md](COMPATIBILITY.md)** for the tested games list.
 > - **Hard Guarantee:** BridgeBoost **never modifies game binaries**, **never alters or bypasses anti-cheat**, **never touches your stock Bridgeplay installation**, and **bundles zero Apple GPTK, Bridgeplay, or game files**.
@@ -34,7 +34,7 @@ You still launch every game through **normal macOS Steam** (the green Play butto
 
 ## Quick Start (Prebuilt Release)
 
-1. Download **`BridgeBoost-v1.0.0-beta.3-macOS.zip`** from [Releases](../../releases), unzip it, and move `BridgeBoost.app` to `/Applications`.
+1. Download **`BridgeBoost-v1.0.0-beta.4-macOS.zip`** from [Releases](../../releases), unzip it, and move `BridgeBoost.app` to `/Applications`.
 2. Because the release is ad-hoc signed (no paid Apple Developer ID), clear quarantine once if macOS blocks opening it:
    ```zsh
    xattr -cr /Applications/BridgeBoost.app
@@ -55,6 +55,8 @@ You still launch every game through **normal macOS Steam** (the green Play butto
 - **GPU-aware DXR defaults (`D3DM_SUPPORT_DXR=0` on M1/M2)**: Prevents D3DMetal ray-tracing PSO compile crashes (`PSOPrecompilePool`) on Apple7/Apple8 GPUs lacking hardware ray tracing, while allowing DXR on M3+ (`MTLDevice.supportsRaytracing`).
 - **Warm-start isolation (`BRIDGEPLAY_FULL_LAUNCH=1`)**: Prevents reusing a leftover `iscriptevaluator.exe` `wineserver`.
 - **Dynamic `BRIDGE_OPTIN_EXES` opt-in**: Both `wine-entry.c` and `bridgeboost-regions.c` read `BRIDGE_OPTIN_EXES` so custom game profiles work without recompiling native code.
+- **Automatic Steam Library & `.exe` Scanner**: Scans all Steam libraries (`libraryfolders.vdf` + `appmanifest_*.acf`), separates Windows `.exe` depots from Mac-only titles, filters out installers/crash reporters/helpers, and auto-fills Name, AppID, and target executables (with Manual Entry fallback).
+- **8BitDo Ultimate 2 Wireless (Bluetooth) SDL2 mapping**: Injects the verified macOS `SDL_GAMECONTROLLERCONFIG` mapping for `2dc8:6012` alongside Bridgeplay's controller database so sticks, triggers, buttons, and glyphs work out of the box.
 - **UE hang shader-cache auto-recovery**: Automatically detects `Hang detected` in Unreal `CrashContext.runtime-xml` logs and clears the D3DMetal shader cache once on the next launch (leaving normal warm caches intact).
 - **In-app GitHub updater**: Supports switching between **Release (Stable)** and **Beta (Pre-releases)** update channels, verifying bundle signatures and unsigned Rosetta payloads before restarting.
 - **Install hygiene & privacy**: Automatically clears `com.apple.quarantine` attributes from installed runtime/tool files and scrubs your local macOS username, hostname, `.diag` filenames, and Steam64 IDs from exported Diagnostic Bundles before zipping.
@@ -66,7 +68,7 @@ You still launch every game through **normal macOS Steam** (the green Play butto
 Check **[COMPATIBILITY.md](COMPATIBILITY.md)** first for confirmed games and community test results.
 
 1. Test the game on **stock Bridgeplay** first so you know how it behaves without patches. *(Kernel-mode anti-cheat games like Vanguard, BattlEye, or Ricochet cannot run under Wine/Rosetta.)*
-2. Click **`+ Add Game...`** in BridgeBoost's sidebar, enter your game name, Steam AppID, and `.exe` filename(s), click **Install Patch**, and select the new tool in Steam.
+2. Click **`+ Add Game...`** in BridgeBoost's sidebar and select an installed Windows Steam game from the auto-scanned list (or switch to **Manual Entry**), click **Install Patch**, and select the new tool in Steam.
 3. If something fails or crashes:
    - Open **BridgeBoost → Diagnostics**, toggle **Diagnostic Capture Mode** ON (enables `WINEDEBUG=err+all,warn+seh,fixme-all` + `DYLD_PRINT_SEGMENTS=1` on next launch).
    - Launch once to reproduce the issue, then toggle **Diagnostic Capture Mode** back OFF for normal play.

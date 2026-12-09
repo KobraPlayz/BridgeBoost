@@ -741,6 +741,13 @@ actor PatchEngine {
         if [[ -z ${BRIDGEPLAY_NVAPI+x} && -z ${NOTPROTON_NVAPI+x} ]]; then
           export BRIDGEPLAY_NVAPI=1
         fi
+        bb_pad_map='03000000c82d00001260000001000000,8BitDo Ultimate 2 Wireless,a:b0,b:b1,x:b3,y:b4,leftshoulder:b6,rightshoulder:b7,lefttrigger:a5,righttrigger:a4,back:b10,start:b11,guide:b12,leftstick:b13,rightstick:b14,dpup:h0.1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,leftx:a0,lefty:a1,rightx:a2,righty:a3,paddle1:b17,paddle2:b16,paddle3:b2,paddle4:b5,platform:Mac OS X,'
+        if [[ -n ${SDL_GAMECONTROLLERCONFIG:-} ]]; then
+          export SDL_GAMECONTROLLERCONFIG="${SDL_GAMECONTROLLERCONFIG}"$'\\n'"${bb_pad_map}"
+        else
+          export SDL_GAMECONTROLLERCONFIG="${bb_pad_map}"
+        fi
+        unset bb_pad_map
         export BRIDGEBOOST_AUTO_SKIP_OVERLAY_SHIM="${BRIDGEBOOST_AUTO_SKIP_OVERLAY_SHIM:-${FINALS_AUTO_SKIP_OVERLAY_SHIM:-\(overlayDefault)}}"
 
         if [[ ( ${SteamNoOverlayUI:-0} == 1 && ${BRIDGEBOOST_AUTO_SKIP_OVERLAY_SHIM:-1} == 1 ) || ${BRIDGEBOOST_NO_OVERLAY:-${FINALS_NO_OVERLAY:-0}} == 1 ]]; then

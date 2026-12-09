@@ -92,15 +92,23 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    func addCustomProfile(title: String, appID: String, executablesText: String) {
+    func addCustomProfile(title: String, appID: String, executablesText: String, installFolderName: String? = nil) {
+        let cleanAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let existing = profiles.first(where: { $0.appID == cleanAppID }) {
+            selectedProfileID = existing.id
+            banner = BannerMessage(kind: .info, text: "\"\(existing.title)\" (AppID \(cleanAppID)) is already in BridgeBoost.")
+            refresh()
+            return
+        }
         let exes = executablesText
             .components(separatedBy: CharacterSet(charactersIn: ",:\n"))
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         let newProfile = GameProfile.custom(
             title: title,
-            appID: appID,
+            appID: cleanAppID,
             executables: exes,
+            installFolderName: installFolderName,
             enableSkinCurve: false
         )
         profiles.append(newProfile)

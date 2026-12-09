@@ -48,6 +48,7 @@ struct GameProfile: Identifiable, Hashable, Codable, Sendable {
         title: String,
         appID: String,
         executables: [String],
+        installFolderName: String? = nil,
         enableSkinCurve: Bool = false
     ) -> GameProfile {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -74,7 +75,7 @@ struct GameProfile: Identifiable, Hashable, Codable, Sendable {
             steamDataFolderName: "SteamData",
             executableNames: effectiveExes,
             d3dmCacheExeNames: effectiveExes,
-            steamInstallFolderName: nil,
+            steamInstallFolderName: installFolderName,
             enableSkinCurveByDefault: enableSkinCurve,
             defaultLaunchArgs: [],
             usesDiscoveryINI: false
@@ -182,30 +183,7 @@ struct GameProfile: Identifiable, Hashable, Codable, Sendable {
     }
 
     func resolveSteamInstallURL() -> URL? {
-        let fm = FileManager.default
-        let acfURL = steamAppsURL.appendingPathComponent("appmanifest_\(appID).acf")
-        if let acfText = try? String(contentsOf: acfURL, encoding: .utf8) {
-            for line in acfText.components(separatedBy: .newlines) {
-                if let range = line.range(of: "\"installdir\"") {
-                    let tail = String(line[range.upperBound...])
-                    let parts = tail.split(separator: "\"", omittingEmptySubsequences: false)
-                    if parts.count >= 2 {
-                        let folder = String(parts[1])
-                        let candidate = steamAppsURL.appendingPathComponent("common/\(folder)", isDirectory: true)
-                        if fm.fileExists(atPath: candidate.path) {
-                            return candidate
-                        }
-                    }
-                }
-            }
-        }
-        if let folder = steamInstallFolderName {
-            let candidate = steamAppsURL.appendingPathComponent("common/\(folder)", isDirectory: true)
-            if fm.fileExists(atPath: candidate.path) {
-                return candidate
-            }
-        }
-        return nil
+        SteamLibraryScanner.resolveInstallURL(appID: appID, fallbackFolderName: steamInstallFolderName)
     }
 }
 

@@ -40,8 +40,8 @@ struct ContentView: View {
         .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 760, idealWidth: 820, minHeight: 520, idealHeight: 580)
         .sheet(isPresented: $vm.showAddGameSheet) {
-            AddGameSheet { title, appID, exes in
-                vm.addCustomProfile(title: title, appID: appID, executablesText: exes)
+            AddGameSheet(existingAppIDs: Set(vm.profiles.map(\.appID))) { title, appID, exes, installFolderName in
+                vm.addCustomProfile(title: title, appID: appID, executablesText: exes, installFolderName: installFolderName)
             }
         }
         .alert("Clear D3DMetal Shader Cache?", isPresented: $vm.confirmClearCache) {
@@ -1062,51 +1062,287 @@ struct ContentView: View {
 }
 
 private struct AddGameSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var title = ""
-    @State private var appID = ""
-    @State private var executables = ""
+    private enum EntryMode: String, CaseIterable, Identifiable {
+        case scan = "Installed Steam Games"
+        case manual = "Manual Entry"
+        var id: String { rawValue }
+    }
 
-    let onAdd: (String, String, String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    let existingAppIDs: Set<String>
+    let onAdd: (String, String, String, String?) -> Void
+
+    @State private var mode: EntryMode = .scan
+    @State private var isScanning = true
+    @State private var discoveredGames: [DiscoveredSteamGame] = []
+    @State private var searchText = ""
+    @State private var showNonWindowsGames = false
+    @State private var selectedAppID: String?
+    @State private var scannedExecutablesText = ""
+
+    @State private var manualTitle = ""
+    @State private var manualAppID = ""
+    @State private var manualExecutables = ""
+
+    private var filteredGames: [DiscoveredSteamGame] {
+        let base = discoveredGames.filter { showNonWindowsGames || $0.isWindowsGame }
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return base }
+        return base.filter {
+            $0.title.localizedCaseInsensitiveContains(query) || $0.appID.contains(query)
+        }
+    }
+
+    private var selectedGame: DiscoveredSteamGame? {
+        guard let selectedAppID else { return nil }
+        return discoveredGames.first { $0.appID == selectedAppID }
+    }
 
     private var canSubmit: Bool {
-        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        !appID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        appID.allSatisfy(\.isNumber) &&
-        !executables.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        switch mode {
+        case .scan:
+            guard let game = selectedGame, !existingAppIDs.contains(game.appID) else {
+                return false
+            }
+            return !scannedExecutablesText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .manual:
+            let cleanID = manualAppID.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !manualTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                !cleanID.isEmpty &&
+                cleanID.allSatisfy(\.isNumber) &&
+                !manualExecutables.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Add Custom Game Profile")
-                .font(.title3.weight(.bold))
-            Text("Creates an isolated Bridgeplay WineCX 11.17 compatibility tool targeting your game's executables via BRIDGE_OPTIN_EXES.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Form {
-                TextField("Game Name (e.g. ARC Raiders)", text: $title)
-                TextField("Steam AppID (e.g. 1808500)", text: $appID)
-                TextField("Target Executables (comma-separated, e.g. PioneerGame.exe)", text: $executables)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Add Game Profile")
+                        .font(.title3.weight(.bold))
+                    Text("Auto-detect installed Windows Steam games or enter an AppID manually.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if mode == .scan {
+                    Button {
+                        runScan()
+                    } label: {
+                        Label("Rescan", systemImage: "arrow.clockwise")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(isScanning)
+                }
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+
+            Picker("Mode", selection: $mode) {
+                ForEach(EntryMode.allCases) { entryMode in
+                    Text(entryMode.rawValue).tag(entryMode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            if mode == .scan {
+                scanView
+            } else {
+                manualView
+            }
 
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Add Profile") {
-                    onAdd(title, appID, executables)
-                    dismiss()
+                    submit()
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(BluePalette.primary)
                 .disabled(!canSubmit)
                 .keyboardShortcut(.defaultAction)
             }
         }
         .padding(18)
-        .frame(width: 460, height: 300)
+        .frame(width: 540, height: 470)
+        .onAppear {
+            runScan()
+        }
+    }
+
+    @ViewBuilder
+    private var scanView: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                    .font(.caption)
+                TextField("Search Steam library or AppID...", text: $searchText)
+                    .textFieldStyle(.plain)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 1)
+            )
+
+            Toggle("Show Mac-only", isOn: $showNonWindowsGames)
+                .font(.caption)
+                .toggleStyle(.checkbox)
+        }
+
+        Group {
+            if isScanning {
+                VStack(spacing: 8) {
+                    ProgressView()
+                    Text("Scanning Steam libraries for Windows executables...")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if filteredGames.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "tray")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                    Text(discoveredGames.filter(\.isWindowsGame).isEmpty
+                         ? "No installed Windows (.exe) Steam games detected."
+                         : "No matching Steam games found.")
+                        .font(.callout.weight(.medium))
+                    Text("Make sure the game is installed via Steam (or Windows depot) or switch to Manual Entry.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button("Switch to Manual Entry") {
+                        mode = .manual
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 6) {
+                        ForEach(filteredGames) { game in
+                            let alreadyAdded = existingAppIDs.contains(game.appID)
+                            let isSelected = selectedAppID == game.appID
+                            Button {
+                                guard !alreadyAdded else { return }
+                                selectedAppID = game.appID
+                                scannedExecutablesText = game.detectedExecutables.joined(separator: ", ")
+                            } label: {
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 6) {
+                                            Text(game.title)
+                                                .font(.callout.weight(.semibold))
+                                                .lineLimit(1)
+                                            Text("AppID \(game.appID)")
+                                                .font(.caption2.monospacedDigit())
+                                                .foregroundStyle(isSelected ? .white.opacity(0.85) : .secondary)
+                                        }
+                                        Text(game.isWindowsGame
+                                             ? "Exes: \(game.detectedExecutables.joined(separator: ", "))"
+                                             : "No .exe files detected (likely native macOS)")
+                                            .font(.caption)
+                                            .foregroundStyle(isSelected ? .white.opacity(0.88) : .secondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    if alreadyAdded {
+                                        Text("Added")
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 2)
+                                            .background(.secondary.opacity(0.18), in: Capsule())
+                                            .foregroundStyle(.secondary)
+                                    } else if isSelected {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(.white)
+                                    }
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(
+                                    isSelected ? BluePalette.primary : Color(nsColor: .controlBackgroundColor),
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .strokeBorder(
+                                            isSelected ? BluePalette.primary : Color(nsColor: .separatorColor).opacity(0.5),
+                                            lineWidth: 1
+                                        )
+                                )
+                                .foregroundStyle(isSelected ? .white : (alreadyAdded ? .secondary : .primary))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(alreadyAdded)
+                        }
+                    }
+                    .padding(4)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .textBackgroundColor).opacity(0.4), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+        if let game = selectedGame, !existingAppIDs.contains(game.appID) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Target Executables for \(game.title) (editable)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                TextField("e.g. Game.exe, Game-Win64-Shipping.exe", text: $scannedExecutablesText)
+                    .textFieldStyle(.roundedBorder)
+            }
+        }
+    }
+
+    private var manualView: some View {
+        Form {
+            TextField("Game Name (e.g. ARC Raiders)", text: $manualTitle)
+            TextField("Steam AppID (e.g. 1808500)", text: $manualAppID)
+            TextField("Target Executables (comma-separated, e.g. PioneerGame.exe)", text: $manualExecutables)
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func runScan() {
+        isScanning = true
+        Task.detached(priority: .userInitiated) {
+            let found = SteamLibraryScanner.scanInstalledGames()
+            await MainActor.run {
+                self.discoveredGames = found
+                self.isScanning = false
+                if let current = self.selectedAppID,
+                   !found.contains(where: { $0.appID == current }) {
+                    self.selectedAppID = nil
+                    self.scannedExecutablesText = ""
+                }
+                if self.selectedAppID == nil,
+                   let firstAvailable = found.first(where: { $0.isWindowsGame && !existingAppIDs.contains($0.appID) }) {
+                    self.selectedAppID = firstAvailable.appID
+                    self.scannedExecutablesText = firstAvailable.detectedExecutables.joined(separator: ", ")
+                }
+            }
+        }
+    }
+
+    private func submit() {
+        switch mode {
+        case .scan:
+            guard let game = selectedGame else { return }
+            onAdd(game.title, game.appID, scannedExecutablesText, game.installDirName)
+        case .manual:
+            onAdd(manualTitle, manualAppID, manualExecutables, nil)
+        }
+        dismiss()
     }
 }
 
@@ -1122,14 +1358,26 @@ private struct SidebarBrandBadge: View {
                     )
                 )
                 .frame(width: 28, height: 28)
+
+            // Upward boost chevron
             Path { path in
-                path.move(to: CGPoint(x: 11, y: 21))
-                path.addLine(to: CGPoint(x: 15, y: 7))
-                path.addLine(to: CGPoint(x: 19, y: 7))
-                path.addLine(to: CGPoint(x: 15, y: 21))
+                path.move(to: CGPoint(x: 8.5, y: 12.0))
+                path.addLine(to: CGPoint(x: 14.0, y: 6.5))
+                path.addLine(to: CGPoint(x: 19.5, y: 12.0))
+            }
+            .stroke(Color.white, style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+
+            // Bridge deck + arch underneath
+            Path { path in
+                path.move(to: CGPoint(x: 6.5, y: 16.5))
+                path.addLine(to: CGPoint(x: 21.5, y: 16.5))
+                path.addLine(to: CGPoint(x: 21.5, y: 21.2))
+                path.addLine(to: CGPoint(x: 19.0, y: 21.2))
+                path.addQuadCurve(to: CGPoint(x: 9.0, y: 21.2), control: CGPoint(x: 14.0, y: 16.5))
+                path.addLine(to: CGPoint(x: 6.5, y: 21.2))
                 path.closeSubpath()
             }
-            .fill(Color.white)
+            .fill(Color.white.opacity(0.95))
         }
         .frame(width: 28, height: 28)
     }

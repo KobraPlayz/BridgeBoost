@@ -1,6 +1,6 @@
 # BridgeBoost Game Compatibility List
 
-Community-tracked compatibility status for games tested with **BridgeBoost** (Bridgeplay `WineCX 11.17` + macOS Rosetta/Wine compatibility patches).
+Community-tracked compatibility status for games tested with **BridgeBoost** ([Bridgeplay](https://bridgeplay.dev) `WineCX 11.17` + macOS Rosetta/Wine compatibility patches).
 
 > Before reporting a new game, test it on **stock Bridgeplay** first so you can tell whether BridgeBoost changes startup or stability.
 
@@ -34,7 +34,7 @@ Games using **Windows kernel-mode anti-cheat** (such as Riot Vanguard, BattlEye,
 ## How to Submit a Game Result
 
 1. **Test on stock Bridgeplay first** (`bridgeplay-proton-winecx-11.17`) to establish a baseline.
-2. **Test with BridgeBoost** using `+ Add Game...` (enter the Steam AppID and the game's `.exe` filename(s)) and **Install Patch**.
+2. **Test with BridgeBoost** using `+ Add Game...` (select an installed Windows Steam game from the auto-scanned list, or use Manual Entry) and **Install Patch**.
 3. **Share your result** by either:
    - Opening a [Game Compatibility Report](../../issues/new/choose) *(if it crashed, enable **Diagnostic Capture Mode** in **BridgeBoost → Diagnostics**, reproduce once, then click **Export Debug Bundle** — macOS usernames, hostnames, `.diag` filenames, and Steam64 IDs are auto-redacted before zipping)*, **or**
    - Opening a Pull Request that adds your row to this `COMPATIBILITY.md` table.

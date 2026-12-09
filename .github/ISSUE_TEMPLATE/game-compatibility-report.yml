@@ -1,0 +1,35 @@
+name: Game Compatibility Report
+description: Quick report on how a game runs with BridgeBoost
+title: "[Compat] "
+labels: ["compatibility-report"]
+body:
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      placeholder: "e.g. THE FINALS, ARC Raiders, Satisfactory"
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac & Chip
+      placeholder: "e.g. M3 Pro 18 GB, macOS 27.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Works in-game
+        - Launches to menu only
+        - Crashes or fails to start
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes or Debug Bundle (optional)
+      description: Share FPS/settings, or if it crashed, enable Diagnostic Capture Mode in BridgeBoost -> Diagnostics, launch once, click Export Debug Bundle, and drag the .zip here.
+      placeholder: "e.g. ~85 FPS on Medium, or drop BridgeBoost-Diagnostics-*.zip here"

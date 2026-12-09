@@ -6,6 +6,7 @@ A lightweight native macOS SwiftUI companion app that brings **zzoko's Rosetta +
 > - **Verified:** **THE FINALS** (Practice Range on Apple M2 Max, macOS 27.2, Bridgeplay WineCX 11.17 + GPTK 4.0 beta 3 D3DMetal — **90–120 FPS on Medium**, **~60 FPS on High**).
 > - **Experimental:** Live online matches for THE FINALS, M1/M3/M4/M5 chips, and custom games via **`+ Add Game...`**.
 > - **Hard Guarantee:** BridgeBoost **never modifies game binaries**, **never alters or bypasses anti-cheat**, **never touches your stock Bridgeplay installation**, and **bundles zero Apple GPTK, Bridgeplay, or game files**.
+> - **AI-Assisted Development:** Built with AI coding assistance and tested/verified hands-on on real Apple Silicon hardware (M2 Max, macOS 27.2). Contributions, code audits, and bug reports are welcome.
 
 ---
 
@@ -33,7 +34,7 @@ You still launch every game through **normal macOS Steam** (the green Play butto
 
 ## Quick Start (Prebuilt Release)
 
-1. Download **`BridgeBoost-v1.0.0-macOS.zip`** from [Releases](../../releases), unzip it, and move `BridgeBoost.app` to `/Applications`.
+1. Download **`BridgeBoost-v1.0.0-beta.1-macOS.zip`** from [Releases](../../releases), unzip it, and move `BridgeBoost.app` to `/Applications`.
 2. Because the release is ad-hoc signed (no paid Apple Developer ID), clear quarantine once if macOS blocks opening it:
    ```zsh
    xattr -cr /Applications/BridgeBoost.app

@@ -11,7 +11,8 @@ Community-tracked compatibility status for games tested with **BridgeBoost** (Br
 - **Verified** — Boots reliably and confirmed playable in-game on reported hardware.
 - **Playable (Experimental)** — Works in-game or Practice Range, with limited testing or minor caveats.
 - **Launches to Menu** — Reaches menus/splash, but crashes or stalls before gameplay.
-- **Not Working / Blocked** — Fails to launch or blocked by unsupported anti-cheat/runtime behavior.
+- **Blocked (`<label>`)** — Fails due to a tracked Wine or Rosetta failure class (e.g., `rosetta-cpu`, `wine-seh`) rather than an app bug.
+- **Not Working / Unsupported** — Blocked by unsupported anti-cheat (e.g., Windows kernel-mode anti-cheat).
 
 ---
 
@@ -20,6 +21,7 @@ Community-tracked compatibility status for games tested with **BridgeBoost** (Br
 | Game | Steam AppID | Status | Hardware & OS | Target Exe(s) | Notes |
 | --- | --- | --- | --- | --- | --- |
 | **THE FINALS** | `2073850` | **Verified** *(Practice Range)* / *Experimental (Live Matches)* | Apple M2 Max (32 GB), macOS 27.2 | `Discovery.exe`, `Discovery-d.exe`, `Discovery-e.exe` | **90–120 FPS** on Medium, **~60 FPS** on High. Built-in profile. Disable Steam Overlay, keep DXR Off on M1/M2, and run **Apply Safe Defaults**. |
+| **NBA 2K27** | `4356430` | **Blocked** (`rosetta-cpu`, `wine-seh`) | Apple M4 Pro (24 GB), macOS 27.2.1 | `NBA2K27.exe` | Reaches `SteamAPI_Init()`, then hits Apple Rosetta 2 `Segmentation.cpp: unsupported privilege level: 0` + off-stack SEH frame (`0xc0000005`) on both stock Bridgeplay and BridgeBoost ([Issue #1](../../issues/1)). |
 
 ---
 

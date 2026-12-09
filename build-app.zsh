@@ -68,6 +68,7 @@ print -r -- '2/6 Compiling native Wine entry shim & regions helper...'
 /usr/bin/codesign --force --sign - "$stage/wine"
 
 /usr/bin/clang -arch x86_64 -dynamiclib -O2 -Wall -Wextra -Werror \
+  -install_name @rpath/finals-regions.dylib \
   "$REPO_DIR/native/finals-regions.c" -o "$stage/finals-regions.dylib"
 /usr/bin/codesign --force --sign - "$stage/finals-regions.dylib"
 

@@ -8,3 +8,4 @@ dist/
 *.dylib
 *.icns
 *.iconset/
+UPSTREAM_PR_IDEAS.md

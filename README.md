@@ -135,7 +135,7 @@ Looking for games to test? Check **[TESTING.md](TESTING.md)** for high-priority 
 
 ## Credits & Licenses
 
-- **[Bridgeplay](https://bridgeplay.dev)** ([`raymondchins/Bridgeplay`](https://github.com/raymondchins/Bridgeplay)) (`NotProton` / `winecx-gptk`) & **Wine** (`LICENSES/COPYING.LIB`, `LICENSES/MODIFIED-SOURCE-NOTICES.txt`; see [`UPSTREAM_PR_IDEAS.md`](UPSTREAM_PR_IDEAS.md) for fixes to contribute upstream).
+- **[Bridgeplay](https://bridgeplay.dev)** ([`raymondchins/Bridgeplay`](https://github.com/raymondchins/Bridgeplay)) (`NotProton` / `winecx-gptk`) & **Wine** (`LICENSES/COPYING.LIB`, `LICENSES/MODIFIED-SOURCE-NOTICES.txt`).
 - **GStreamer `gst-plugins-ugly` (`libgstasf.dylib`)** — LGPL-2.1+ (`LICENSES/GStreamer-LGPL-2.1.txt`).
 - **[zzoko/the-finals-macos-compatibility](https://github.com/zzoko/the-finals-macos-compatibility)** — Rosetta syscall dispatch, `ARC_VM_SEARCH` host-region search, TLS sibling concept, S12 skin-curve structural shader patch, and preflight suite.
 - **Lifeisawful** — Upstream MIT `rosetta_loader` / `nt_lab` foundation (`LICENSES/CPU-COMPAT-MIT-LICENSE.txt`).

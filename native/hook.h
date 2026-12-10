@@ -74,6 +74,8 @@ static bool arc_install_vm_search(void *lib)
     arc_original_fixed=(void *)(base+builds[match].fixed);
     unsigned char jump[12]={0x48,0xb8};uintptr_t target=(uintptr_t)arc_host_search;
     memcpy(jump+2,&target,8);jump[10]=0xff;jump[11]=0xe0;
+    if (((uintptr_t)entry & ((uintptr_t)vm_page_size - 1)) + sizeof(jump) > vm_page_size)
+        return false;
     mach_vm_address_t page=(uintptr_t)entry & ~((uintptr_t)vm_page_size-1);
     if(mach_vm_protect(mach_task_self(),page,vm_page_size,FALSE,VM_PROT_READ|VM_PROT_WRITE|VM_PROT_COPY))return false;
     memcpy(entry,jump,sizeof(jump));sys_icache_invalidate(entry,sizeof(jump));

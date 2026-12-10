@@ -32,7 +32,7 @@
 > [!NOTE]
 > **What it cannot fix:** Like all Wine/Rosetta setups on macOS, BridgeBoost cannot run games requiring Windows kernel-mode anti-cheat (Vanguard, BattlEye, Ricochet, EA Javelin), and it is **not** a blanket fix for all Denuvo Anti-Tamper DRM — games that execute unemulated Rosetta 2 CPU instructions still won't boot. Check **[COMPATIBILITY.md](COMPATIBILITY.md)** before testing.
 
-### Current Status (`v1.0.0-beta.6`)
+### Current Status (`v1.0.0-beta.7`)
 
 - **Verified:** **THE FINALS** *(Practice Range & Live Multiplayer on Apple M2 Max / macOS 27.2 — **90–120 FPS on Medium**, **~60 FPS on High**; community-verified on Apple M4 Pro 24 GB / macOS 27.3 — **~100 FPS @ 1440p**).*
 - **Experimental:** M1/M3/M5 chips and custom Windows Steam games via **`+ Add Game...`** — see **[COMPATIBILITY.md](COMPATIBILITY.md)** for the tested games list.
@@ -47,14 +47,14 @@
 | **Mac** | Apple Silicon (M1 / M2 / M3 / M4 / M5) with Rosetta 2 installed |
 | **macOS** | **macOS 27.2+** recommended for full Rosetta syscall support *(macOS 26.x automatically defaults the optional Rosetta 27.2 patch to Off and still applies Wine-side memory, TLS, and DXR fixes)* |
 | **Runner** | **[Bridgeplay](https://bridgeplay.dev)** ([GitHub](https://github.com/raymondchins/Bridgeplay)) with the `crossover-winecx-11.17` runner installed |
-| **Storefront** | Native macOS Steam |
+| **Storefront** | Native macOS Steam *(no Xcode Command Line Tools or Python 3 required — patching runs natively in Swift)* |
 
 ---
 
 ## Quick Start
 
 1. **Install [Bridgeplay](https://bridgeplay.dev)** ([GitHub](https://github.com/raymondchins/Bridgeplay)) and make sure its `crossover-winecx-11.17` runner is installed.
-2. **Download BridgeBoost:** grab **`BridgeBoost-v1.0.0-beta.6-macOS.zip`** from **[Releases](https://github.com/KobraPlayz/BridgeBoost/releases)**, unzip it, and move `BridgeBoost.app` to `/Applications`.
+2. **Download BridgeBoost:** grab **`BridgeBoost-v1.0.0-beta.7-macOS.zip`** from **[Releases](https://github.com/KobraPlayz/BridgeBoost/releases)**, unzip it, and move `BridgeBoost.app` to `/Applications`.
 3. **Clear quarantine once** *(releases are ad-hoc signed without a paid Apple Developer ID)*:
    ```zsh
    xattr -cr /Applications/BridgeBoost.app
@@ -109,9 +109,9 @@ Looking for games to test? Check **[TESTING.md](TESTING.md)** for high-priority 
 - **Warm-start isolation (`BRIDGEPLAY_FULL_LAUNCH=1`)**: Prevents reusing a leftover `iscriptevaluator.exe` `wineserver`.
 - **Dynamic `BRIDGE_OPTIN_EXES` opt-in**: Both `wine-entry.c` and `bridgeboost-regions.c` read `BRIDGE_OPTIN_EXES` so custom game profiles work without recompiling native code.
 - **Automatic Steam Library & `.exe` Scanner**: Scans all Steam libraries (`libraryfolders.vdf` + `appmanifest_*.acf`), separates Windows `.exe` depots from Mac-only titles, filters out installers/crash reporters/helpers, and auto-fills Name, AppID, and target executables (with Manual Entry fallback).
-- **8BitDo Ultimate 2 Wireless (Bluetooth) SDL2 mapping**: Injects the verified macOS `SDL_GAMECONTROLLERCONFIG` mapping for `2dc8:6012` alongside Bridgeplay's controller database so sticks, triggers, buttons, and glyphs work out of the box.
+- **8BitDo Ultimate 2 Wireless (Bluetooth) SDL2 mapping**: Appends the verified macOS `SDL_GAMECONTROLLERCONFIG` mapping for `2dc8:6012` to every game profile's launch environment alongside Bridgeplay's controller database so sticks, triggers, buttons, and glyphs work out of the box.
 - **UE hang shader-cache auto-recovery**: Automatically detects `Hang detected` in Unreal `CrashContext.runtime-xml` logs and clears the D3DMetal shader cache once on the next launch (leaving normal warm caches intact).
-- **In-app GitHub updater**: Supports switching between **Release (Stable)** and **Beta (Pre-releases)** update channels, verifying bundle signatures and unsigned Rosetta payloads before restarting.
+- **In-app GitHub updater**: Supports switching between **Release (Stable)** and **Beta (Pre-releases)** update channels, verifying SHA-256 release checksums, bundle signatures, and unsigned Rosetta payloads before restarting.
 - **Install hygiene & privacy**: Automatically clears `com.apple.quarantine` attributes from installed runtime/tool files and scrubs your local macOS username, hostname, `.diag` filenames, and Steam64 IDs from exported Diagnostic Bundles before zipping.
 
 </details>

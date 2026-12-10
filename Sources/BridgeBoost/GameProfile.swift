@@ -22,6 +22,88 @@ struct GameProfile: Identifiable, Hashable, Codable, Sendable {
     var defaultLaunchArgs: [String]
     var usesDiscoveryINI: Bool
 
+    enum CodingKeys: String, CodingKey {
+        case id, appID, title, subtitle, isBuiltIn, statusBadge
+        case toolID, toolDisplayName, launcherSuffix, bridgeplayBuildID
+        case isolatedRootRelPath, isolatedRuntimeFolderName, steamDataFolderName
+        case executableNames, d3dmCacheExeNames, steamInstallFolderName
+        case enableSkinCurveByDefault, defaultLaunchArgs, usesDiscoveryINI
+    }
+
+    init(
+        id: String,
+        appID: String,
+        title: String,
+        subtitle: String,
+        isBuiltIn: Bool,
+        statusBadge: String,
+        toolID: String,
+        toolDisplayName: String,
+        launcherSuffix: String,
+        bridgeplayBuildID: String,
+        isolatedRootRelPath: String,
+        isolatedRuntimeFolderName: String,
+        steamDataFolderName: String,
+        executableNames: [String],
+        d3dmCacheExeNames: [String],
+        steamInstallFolderName: String?,
+        enableSkinCurveByDefault: Bool,
+        defaultLaunchArgs: [String],
+        usesDiscoveryINI: Bool
+    ) {
+        self.id = id
+        self.appID = appID
+        self.title = title
+        self.subtitle = subtitle
+        self.isBuiltIn = isBuiltIn
+        self.statusBadge = statusBadge
+        self.toolID = toolID
+        self.toolDisplayName = toolDisplayName
+        self.launcherSuffix = launcherSuffix
+        self.bridgeplayBuildID = bridgeplayBuildID
+        self.isolatedRootRelPath = isolatedRootRelPath
+        self.isolatedRuntimeFolderName = isolatedRuntimeFolderName
+        self.steamDataFolderName = steamDataFolderName
+        self.executableNames = executableNames
+        self.d3dmCacheExeNames = d3dmCacheExeNames
+        self.steamInstallFolderName = steamInstallFolderName
+        self.enableSkinCurveByDefault = enableSkinCurveByDefault
+        self.defaultLaunchArgs = defaultLaunchArgs
+        self.usesDiscoveryINI = usesDiscoveryINI
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try c.decode(String.self, forKey: .id)
+        let appID = try c.decode(String.self, forKey: .appID)
+        let title = try c.decode(String.self, forKey: .title)
+        let rawSlug = GameProfile.slugify(title)
+        let fallbackSlug = rawSlug.isEmpty ? "game" : rawSlug
+
+        self.id = id
+        self.appID = appID
+        self.title = title
+        self.subtitle = try c.decodeIfPresent(String.self, forKey: .subtitle) ?? "Custom BridgeBoost Profile • AppID \(appID)"
+        self.isBuiltIn = try c.decodeIfPresent(Bool.self, forKey: .isBuiltIn) ?? false
+        self.statusBadge = try c.decodeIfPresent(String.self, forKey: .statusBadge) ?? "Experimental"
+        self.toolID = try c.decodeIfPresent(String.self, forKey: .toolID) ?? "bridgeboost-\(fallbackSlug)-\(appID)-winecx-11.17"
+        self.toolDisplayName = try c.decodeIfPresent(String.self, forKey: .toolDisplayName) ?? "\(title) - BridgeBoost"
+        self.launcherSuffix = try c.decodeIfPresent(String.self, forKey: .launcherSuffix) ?? "bridgeboost-\(fallbackSlug)-\(appID)"
+        self.bridgeplayBuildID = try c.decodeIfPresent(String.self, forKey: .bridgeplayBuildID) ?? "winecx-11.17"
+        self.isolatedRootRelPath = try c.decodeIfPresent(String.self, forKey: .isolatedRootRelPath) ?? "BridgeBoost/Games/\(fallbackSlug)-\(appID)"
+        self.isolatedRuntimeFolderName = try c.decodeIfPresent(String.self, forKey: .isolatedRuntimeFolderName) ?? "Runtime-WineCX-11.17"
+        self.steamDataFolderName = try c.decodeIfPresent(String.self, forKey: .steamDataFolderName) ?? "SteamData"
+
+        let exes = try c.decodeIfPresent([String].self, forKey: .executableNames) ?? ["Game.exe"]
+        let nonEmptyExes = exes.isEmpty ? ["Game.exe"] : exes
+        self.executableNames = nonEmptyExes
+        self.d3dmCacheExeNames = try c.decodeIfPresent([String].self, forKey: .d3dmCacheExeNames) ?? nonEmptyExes
+        self.steamInstallFolderName = try c.decodeIfPresent(String.self, forKey: .steamInstallFolderName)
+        self.enableSkinCurveByDefault = try c.decodeIfPresent(Bool.self, forKey: .enableSkinCurveByDefault) ?? false
+        self.defaultLaunchArgs = try c.decodeIfPresent([String].self, forKey: .defaultLaunchArgs) ?? []
+        self.usesDiscoveryINI = try c.decodeIfPresent(Bool.self, forKey: .usesDiscoveryINI) ?? false
+    }
+
     static let theFinals = GameProfile(
         id: "the-finals",
         appID: "2073850",
@@ -53,7 +135,8 @@ struct GameProfile: Identifiable, Hashable, Codable, Sendable {
     ) -> GameProfile {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let slug = slugify(cleanTitle.isEmpty ? "game-\(cleanAppID)" : cleanTitle)
+        let rawSlug = slugify(cleanTitle)
+        let slug = rawSlug.isEmpty ? "game" : rawSlug
         let normExes = executables
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
@@ -66,9 +149,9 @@ struct GameProfile: Identifiable, Hashable, Codable, Sendable {
             subtitle: "Custom BridgeBoost Profile • AppID \(cleanAppID)",
             isBuiltIn: false,
             statusBadge: "Experimental",
-            toolID: "bridgeboost-\(slug)-winecx-11.17",
+            toolID: "bridgeboost-\(slug)-\(cleanAppID)-winecx-11.17",
             toolDisplayName: "\(cleanTitle) - BridgeBoost",
-            launcherSuffix: "bridgeboost-\(slug)",
+            launcherSuffix: "bridgeboost-\(slug)-\(cleanAppID)",
             bridgeplayBuildID: "winecx-11.17",
             isolatedRootRelPath: "BridgeBoost/Games/\(slug)-\(cleanAppID)",
             isolatedRuntimeFolderName: "Runtime-WineCX-11.17",
@@ -206,9 +289,33 @@ enum ProfileStore {
 
     static func loadAll() -> [GameProfile] {
         var custom: [GameProfile] = []
-        if let data = try? Data(contentsOf: storeURL),
-           let decoded = try? JSONDecoder().decode([GameProfile].self, from: data) {
-            custom = decoded.filter { !$0.isBuiltIn }
+        let fm = FileManager.default
+        if fm.fileExists(atPath: storeURL.path),
+           let data = try? Data(contentsOf: storeURL) {
+            var hadFailure = false
+            if let rawArray = (try? JSONSerialization.jsonObject(with: data)) as? [Any] {
+                let decoder = JSONDecoder()
+                for item in rawArray {
+                    if JSONSerialization.isValidJSONObject(item),
+                       let itemData = try? JSONSerialization.data(withJSONObject: item),
+                       let profile = try? decoder.decode(GameProfile.self, from: itemData) {
+                        if !profile.isBuiltIn {
+                            custom.append(profile)
+                        }
+                    } else {
+                        hadFailure = true
+                    }
+                }
+            } else {
+                hadFailure = true
+            }
+            if hadFailure {
+                let backupURL = storeURL.deletingLastPathComponent()
+                    .appendingPathComponent("profiles.json.corrupt-\(Int(Date().timeIntervalSince1970))")
+                if !fm.fileExists(atPath: backupURL.path) {
+                    try? fm.copyItem(at: storeURL, to: backupURL)
+                }
+            }
         }
         var result: [GameProfile] = []
         if !isBuiltInFinalsHidden || custom.isEmpty {

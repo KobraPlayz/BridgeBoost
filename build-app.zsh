@@ -6,12 +6,16 @@ readonly REPO_DIR="${0:A:h}"
 upstream_dir=''
 cpu_out=''
 install_apps=0
+app_version='1.0.0-beta.7'
+build_number='7'
 
 usage() {
-  print -r -- "Usage: ./build-app.zsh --upstream-dir PATH [--cpu-out PATH] [--install]
+  print -r -- "Usage: ./build-app.zsh --upstream-dir PATH [--cpu-out PATH] [--version VER] [--build-number N] [--install]
   --upstream-dir PATH  Path to extracted zzoko release folder containing Support/
   --cpu-out PATH       Directory containing built runtime_loader & libRuntimeRosettax87
                        (if omitted, builds them from Support/source/compatibility/syscall-dispatch)
+  --version VER        CFBundleShortVersionString (default: 1.0.0-beta.7)
+  --build-number N     CFBundleVersion (default: 7)
   --install            Copy built BridgeBoost.app into /Applications (or ~/Applications)"
 }
 
@@ -23,6 +27,12 @@ while (( $# )); do
     --cpu-out)
       (( $# >= 2 )) && [[ -n $2 ]] || { print -u2 -r -- 'Missing value for --cpu-out'; exit 1; }
       cpu_out=${2:a}; shift 2 ;;
+    --version)
+      (( $# >= 2 )) && [[ -n $2 ]] || { print -u2 -r -- 'Missing value for --version'; exit 1; }
+      app_version=$2; shift 2 ;;
+    --build-number)
+      (( $# >= 2 )) && [[ -n $2 ]] || { print -u2 -r -- 'Missing value for --build-number'; exit 1; }
+      build_number=$2; shift 2 ;;
     --install)
       install_apps=1; shift ;;
     --help|-h)
@@ -92,7 +102,7 @@ stage_payload="$stage_res/Payload"
 /bin/chmod 755 "$stage_macos/BridgeBoost"
 /bin/cp -p -- "$stage/AppIcon.icns" "$stage_res/AppIcon.icns"
 
-/bin/cat > "$stage_app/Contents/Info.plist" <<'PLIST'
+/bin/cat > "$stage_app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -114,9 +124,9 @@ stage_payload="$stage_res/Payload"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0.0-beta.6</string>
+  <string>${app_version}</string>
   <key>CFBundleVersion</key>
-  <string>6</string>
+  <string>${build_number}</string>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.utilities</string>
   <key>LSMinimumSystemVersion</key>
@@ -136,8 +146,6 @@ PLIST
 /bin/cp -p -- "$UPSTREAM_SUPPORT/skin-curve/finals-skin-curve.dylib" "$stage_payload/finals-skin-curve/finals-skin-curve.dylib"
 /bin/cp -p -- "$UPSTREAM_SUPPORT/skin-curve/env.zsh" "$stage_payload/finals-skin-curve/env.zsh"
 /bin/cp -p -- "$REPO_DIR/native/wine-entitlements.plist" "$stage_payload/wine-entitlements.plist"
-/bin/cp -p -- "$REPO_DIR/scripts/patch-winecx-tls.py" "$stage_payload/patch-winecx-tls.py"
-/bin/cp -p -- "$REPO_DIR/scripts/patch-run-base.py" "$stage_payload/patch-run-base.py"
 /bin/cp -p -- \
   "$UPSTREAM_SUPPORT/preflight/hostcheck" \
   "$UPSTREAM_SUPPORT/preflight/bounded-run" \
@@ -149,7 +157,7 @@ PLIST
 
 # CRITICAL: keep libRuntimeRosettax87 unsigned (0644 data payload until installed with 0755).
 /bin/chmod 755 "$stage_payload/wine" "$stage_payload/runtime_loader" "$stage_payload/bridgeboost-regions.dylib" "$stage_payload/finals-skin-curve/finals-skin-curve.dylib" "$stage_payload/preflight/hostcheck" "$stage_payload/preflight/bounded-run"
-/bin/chmod 644 "$stage_payload/libRuntimeRosettax87" "$stage_payload/finals-skin-curve/env.zsh" "$stage_payload/wine-entitlements.plist" "$stage_payload/patch-winecx-tls.py" "$stage_payload/patch-run-base.py" "$stage_payload/preflight/"*.exe "$stage_payload/licenses/"*
+/bin/chmod 644 "$stage_payload/libRuntimeRosettax87" "$stage_payload/finals-skin-curve/env.zsh" "$stage_payload/wine-entitlements.plist" "$stage_payload/preflight/"*.exe "$stage_payload/licenses/"*
 
 print -r -- '6/6 Code-signing BridgeBoost.app (without --deep so libRuntimeRosettax87 remains unsigned)...'
 /usr/bin/codesign --force --sign - "$stage_macos/BridgeBoost"

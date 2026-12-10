@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 
 enum UpdateChannel: String, CaseIterable, Identifiable, Sendable {
@@ -45,9 +46,15 @@ struct AppVersion: Comparable, Equatable, Sendable {
             s.removeFirst()
         }
         let plusParts = s.split(separator: "+", maxSplits: 1)
-        let coreAndPre = String(plusParts[0])
+        guard let firstPlus = plusParts.first else {
+            return nil
+        }
+        let coreAndPre = String(firstPlus)
         let dashParts = coreAndPre.split(separator: "-", maxSplits: 1)
-        let nums = dashParts[0].split(separator: ".").map { Int($0) }
+        guard let firstDash = dashParts.first else {
+            return nil
+        }
+        let nums = firstDash.split(separator: ".").map { Int($0) }
         guard !nums.isEmpty, nums.allSatisfy({ $0 != nil }) else {
             return nil
         }
@@ -97,6 +104,7 @@ struct AppReleaseInfo: Equatable, Sendable {
     let htmlURL: URL
     let assetName: String
     let assetSizeBytes: Int64
+    let sha256URL: URL?
 }
 
 enum UpdateCheckResult: Equatable, Sendable {
@@ -160,7 +168,7 @@ actor AppUpdater {
 
     nonisolated static var currentVersionString: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "1.0.0-beta.6"
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "1.0.0-beta.7"
     }
 
     func checkForUpdates(channel: UpdateChannel) async -> UpdateCheckResult {
@@ -195,6 +203,12 @@ actor AppUpdater {
                     return nil
                 }
 
+                let shaAsset = dto.assets.first(where: {
+                    $0.name == "\(asset.name).sha256" &&
+                    $0.browserDownloadURL.hasPrefix("https://github.com/\(Self.repoSlug)/")
+                })
+                let shaURL = shaAsset.flatMap { URL(string: $0.browserDownloadURL) }
+
                 let displayVer = dto.tagName.hasPrefix("v") || dto.tagName.hasPrefix("V")
                     ? String(dto.tagName.dropFirst())
                     : dto.tagName
@@ -207,7 +221,8 @@ actor AppUpdater {
                     downloadURL: dlURL,
                     htmlURL: htmlURL,
                     assetName: asset.name,
-                    assetSizeBytes: asset.size
+                    assetSizeBytes: asset.size,
+                    sha256URL: shaURL
                 )
                 return (parsedVersion, info)
             }
@@ -242,12 +257,43 @@ actor AppUpdater {
             throw AppUpdaterError.verificationFailed("Download returned HTTP \(http.statusCode).")
         }
 
-        let workDir = URL(fileURLWithPath: "/tmp", isDirectory: true)
+        let workDir = fm.temporaryDirectory
             .appendingPathComponent("bridgeboost-update-\(UUID().uuidString.prefix(8))", isDirectory: true)
         let extractDir = workDir.appendingPathComponent("extract", isDirectory: true)
         let zipLocal = workDir.appendingPathComponent(release.assetName)
         try fm.createDirectory(at: extractDir, withIntermediateDirectories: true)
-        try? fm.moveItem(at: downloadedTmp, to: zipLocal)
+        do {
+            try fm.moveItem(at: downloadedTmp, to: zipLocal)
+        } catch {
+            try? fm.removeItem(at: workDir)
+            try? fm.removeItem(at: downloadedTmp)
+            throw AppUpdaterError.verificationFailed("Failed to stage downloaded archive: \(error.localizedDescription)")
+        }
+
+        if let shaURL = release.sha256URL {
+            log("Verifying SHA-256 checksum...")
+            var shaReq = URLRequest(url: shaURL, timeoutInterval: 30)
+            shaReq.setValue("BridgeBoost/\(Self.currentVersionString)", forHTTPHeaderField: "User-Agent")
+            let (shaData, shaResp) = try await URLSession.shared.data(for: shaReq)
+            guard let shaHTTP = shaResp as? HTTPURLResponse,
+                  (200...299).contains(shaHTTP.statusCode),
+                  let shaText = String(data: shaData, encoding: .utf8),
+                  let expectedHex = shaText
+                      .split(whereSeparator: { $0.isWhitespace })
+                      .first(where: { tok in
+                          tok.count == 64 && tok.allSatisfy { $0.isHexDigit }
+                      })?
+                      .lowercased() else {
+                try? fm.removeItem(at: workDir)
+                throw AppUpdaterError.verificationFailed("Could not read valid SHA-256 sidecar from release.")
+            }
+            let archiveData = try Data(contentsOf: zipLocal)
+            let actualHex = SHA256.hash(data: archiveData).map { String(format: "%02x", $0) }.joined()
+            guard actualHex == expectedHex else {
+                try? fm.removeItem(at: workDir)
+                throw AppUpdaterError.verificationFailed("SHA-256 mismatch (expected \(expectedHex), got \(actualHex)).")
+            }
+        }
 
         log("Extracting archive...")
         let unzipStatus = await runSync("/usr/bin/ditto", ["-x", "-k", zipLocal.path, extractDir.path])
@@ -348,7 +394,7 @@ actor AppUpdater {
     private func resolveInstallTargetURL() -> URL {
         let fm = FileManager.default
         let bundleURL = Bundle.main.bundleURL
-        if bundleURL.pathExtension == "app" {
+        if bundleURL.pathExtension == "app" && !bundleURL.path.contains("/AppTranslocation/") {
             let parent = bundleURL.deletingLastPathComponent()
             if fm.isWritableFile(atPath: parent.path) {
                 return bundleURL

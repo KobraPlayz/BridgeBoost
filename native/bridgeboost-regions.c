@@ -186,10 +186,14 @@ static void install(void *lib)
     real_query=dlsym(lib,"NtQueryVirtualMemory");
     real_compare=dlsym(lib,"NtCompareObjects");
     if (matched!=5 || !real_query || !real_compare) { free(replacement); return; }
+    if (!arc_install_vm_search(lib)) {
+        fprintf(stderr,"ARC_VM_SEARCH skipped mismatched runtime (leaving stock service table intact)\n");
+        free(replacement);
+        return;
+    }
     /* Replace the descriptor pointer; the original read-only service array and
        all unrelated services are preserved. Installed before Wine starts PE code. */
     __atomic_store_n(&table->functions,replacement,__ATOMIC_RELEASE);
-    if (!arc_install_vm_search(lib)) { fprintf(stderr,"ARC_VM_SEARCH refused mismatched runtime\n"); _exit(122); }
     installed=true;
     fprintf(stderr,"ARC Preview: executable memory registration active (5 Wine services)\n");
 }

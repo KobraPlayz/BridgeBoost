@@ -35,11 +35,14 @@ def main() -> None:
 
     original = source.read_bytes()
     digest = hashlib.sha256(original).hexdigest()
-    assert digest == EXPECTED_SHA256, f"Unsupported ntdll.dll SHA-256: {digest}"
-    assert original[GUARD_OFFSET : GUARD_OFFSET + len(EXPECTED_GUARD_BYTES)] == EXPECTED_GUARD_BYTES, (
-        "CW HACK 18756 guard bytes do not match expected loader_init sequence"
-    )
-    assert original[PATCH_OFFSET : PATCH_OFFSET + 2] == bytes.fromhex("7576")
+    if digest != EXPECTED_SHA256:
+        raise SystemExit(f"Unsupported ntdll.dll SHA-256: {digest}")
+    if original[GUARD_OFFSET : GUARD_OFFSET + len(EXPECTED_GUARD_BYTES)] != EXPECTED_GUARD_BYTES:
+        raise SystemExit(
+            "CW HACK 18756 guard bytes do not match expected loader_init sequence"
+        )
+    if original[PATCH_OFFSET : PATCH_OFFSET + 2] != bytes.fromhex("7576"):
+        raise SystemExit("Unexpected instruction bytes at CW HACK 18756 patch offset")
 
     patched = bytearray(original)
     patched[PATCH_OFFSET] = 0xEB  # Unconditional jmp +0x76 skipping CW HACK 18756
@@ -48,7 +51,8 @@ def main() -> None:
     if target.exists() or target.is_symlink():
         target.unlink()
     target.write_bytes(patched)
-    assert source.read_bytes() == original, "Source ntdll.dll must remain untouched"
+    if source.read_bytes() != original:
+        raise SystemExit("Source ntdll.dll must remain untouched")
 
     record = {
         "source": str(source),

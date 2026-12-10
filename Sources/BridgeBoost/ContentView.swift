@@ -1148,19 +1148,36 @@ private struct AddGameSheet: View {
         return discoveredGames.first { $0.appID == selectedAppID }
     }
 
+    private static let validExeRegex = try? NSRegularExpression(
+        pattern: "^[A-Za-z0-9 ._()+-]+\\.exe$",
+        options: [.caseInsensitive]
+    )
+
+    private func isValidExeList(_ text: String) -> Bool {
+        let exes = text
+            .components(separatedBy: CharacterSet(charactersIn: ",:\n"))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !exes.isEmpty, let regex = Self.validExeRegex else { return false }
+        return exes.allSatisfy { exe in
+            let range = NSRange(exe.startIndex..<exe.endIndex, in: exe)
+            return regex.firstMatch(in: exe, range: range) != nil
+        }
+    }
+
     private var canSubmit: Bool {
         switch mode {
         case .scan:
             guard let game = selectedGame, !existingAppIDs.contains(game.appID) else {
                 return false
             }
-            return !scannedExecutablesText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return isValidExeList(scannedExecutablesText)
         case .manual:
             let cleanID = manualAppID.trimmingCharacters(in: .whitespacesAndNewlines)
             return !manualTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
                 !cleanID.isEmpty &&
-                cleanID.allSatisfy(\.isNumber) &&
-                !manualExecutables.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                cleanID.allSatisfy { $0.isASCII && $0.isNumber } &&
+                isValidExeList(manualExecutables)
         }
     }
 

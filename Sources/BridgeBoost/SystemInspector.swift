@@ -32,7 +32,7 @@ struct DiagnosticFinding: Identifiable, Equatable, Sendable {
         }
     }
 
-    let id = UUID()
+    var id: String { "\(severity.label)|\(title)|\(detail)" }
     let severity: Severity
     let title: String
     let detail: String
@@ -67,6 +67,40 @@ struct SystemSnapshot: Equatable, Sendable {
 
     var canInstall: Bool {
         rosettaInstalled && stockBridgeplayInstalled && stockBridgeplayRunFound && !gameRunning
+    }
+
+    static func placeholder(profile: GameProfile) -> SystemSnapshot {
+        let device = MTLCreateSystemDefaultDevice()
+        let gpuName = device?.name ?? "Apple Silicon GPU"
+        let supportsRT = device?.supportsRaytracing ?? false
+        let osVer = ProcessInfo.processInfo.operatingSystemVersion
+        let macOSVersion = "macOS \(osVer.majorVersion).\(osVer.minorVersion).\(osVer.patchVersion)"
+        return SystemSnapshot(
+            gpuName: gpuName,
+            supportsRaytracing: supportsRT,
+            macOSVersion: macOSVersion,
+            macOSMajorVersion: osVer.majorVersion,
+            rosettaInstalled: false,
+            devToolsEnabled: false,
+            stockBridgeplayInstalled: false,
+            stockBridgeplayRunFound: false,
+            steamInstalled: false,
+            gameInstalled: false,
+            gameInstallPath: nil,
+            gameRunning: false,
+            installState: .notInstalled,
+            shaderCacheBytes: 0,
+            shaderCacheDirPaths: [],
+            lastCrashSummary: nil,
+            hasUnsafeGameSettings: false,
+            findings: [
+                DiagnosticFinding(
+                    severity: .info,
+                    title: "Checking environment for \(profile.title)...",
+                    detail: "Inspecting Bridgeplay, Rosetta 2, Steam library, and shader cache."
+                )
+            ]
+        )
     }
 }
 
@@ -115,7 +149,8 @@ enum SystemInspector {
         let iniCheck = profile.usesDiscoveryINI
             ? inspectGameUserSettings(url: profile.gameUserSettingsURL, supportsRT: supportsRT)
             : []
-        let crashSummary = inspectLatestCrash(profile: profile)
+        let wineLogTail = readTailUTF8(url: profile.wineLogURL)
+        let crashSummary = inspectLatestCrash(profile: profile, wineLogTail: wineLogTail)
         let findings = buildFindings(
             profile: profile,
             macOSMajorVersion: osVer.majorVersion,
@@ -128,7 +163,8 @@ enum SystemInspector {
             installState: installState,
             cacheBytes: cacheBytes,
             iniIssues: iniCheck,
-            crashSummary: crashSummary
+            crashSummary: crashSummary,
+            wineLogTail: wineLogTail
         )
 
         return SystemSnapshot(
@@ -163,24 +199,64 @@ enum SystemInspector {
     }
 
     static func isProfileRunning(_ profile: GameProfile) -> Bool {
-        let escaped = profile.executableNames
+        let exeNames = profile.executableNames
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
             .filter { !$0.isEmpty }
-            .map { NSRegularExpression.escapedPattern(for: $0) }
-        guard !escaped.isEmpty else { return false }
-        let pattern = "(\(escaped.joined(separator: "|")))"
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-        process.arguments = ["-if", pattern]
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
-        do {
-            try process.run()
-            process.waitUntilExit()
-            return process.terminationStatus == 0
-        } catch {
+        guard !exeNames.isEmpty,
+              let psOutput = runQuickCommand("/bin/ps", args: ["-axo", "pid=,args="]) else {
             return false
         }
+
+        let selfPID = Int32(ProcessInfo.processInfo.processIdentifier)
+        let runtimeMarkers = ["wine", "crossover", "bridgeplay", "steamapps", "drive_c", "z:\\", "c:\\"]
+
+        for rawLine in psOutput.components(separatedBy: .newlines) {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            let parts = trimmed.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+            guard parts.count == 2,
+                  let pid = Int32(parts[0]),
+                  pid != selfPID else {
+                continue
+            }
+            let cmd = String(parts[1]).lowercased()
+            if cmd.hasPrefix("/bin/ps ") || cmd == "/bin/ps" { continue }
+            guard runtimeMarkers.contains(where: { cmd.contains($0) }) else { continue }
+
+            for exe in exeNames {
+                if containsToken(cmd, token: exe) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private static func containsToken(_ haystack: String, token: String) -> Bool {
+        var searchStart = haystack.startIndex
+        while let range = haystack.range(of: token, range: searchStart..<haystack.endIndex) {
+            let validLeading: Bool
+            if range.lowerBound == haystack.startIndex {
+                validLeading = true
+            } else {
+                let prev = haystack[haystack.index(before: range.lowerBound)]
+                validLeading = prev.isWhitespace || prev == "/" || prev == "\\" || prev == "\"" || prev == "'"
+            }
+
+            let validTrailing: Bool
+            if range.upperBound == haystack.endIndex {
+                validTrailing = true
+            } else {
+                let next = haystack[range.upperBound]
+                validTrailing = next.isWhitespace || next == "\"" || next == "'" || next == "\0"
+            }
+
+            if validLeading && validTrailing {
+                return true
+            }
+            searchStart = range.upperBound
+        }
+        return false
     }
 
     private static func inspectInstallState(profile: GameProfile, payloadURL: URL?) -> InstallState {
@@ -213,26 +289,33 @@ enum SystemInspector {
         }
 
         let vdfURL = profile.installedToolDirURL.appendingPathComponent("compatibilitytool.vdf")
+        let escapedDisplayName = PatchEngine.vdfEscape(profile.toolDisplayName)
         if let vdfText = try? String(contentsOf: vdfURL, encoding: .utf8),
-           !vdfText.contains("\"display_name\" \"\(profile.toolDisplayName)\"") {
+           !vdfText.contains("\"display_name\" \"\(escapedDisplayName)\"") {
+            return .updateAvailable
+        }
+
+        let versionURL = profile.installedToolDirURL.appendingPathComponent("bridgeboost-version")
+        guard let stampedVersion = try? String(contentsOf: versionURL, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              stampedVersion == AppUpdater.currentVersionString else {
             return .updateAvailable
         }
 
         if let payloadURL {
-            if let a = sha256Hex(url: payloadURL.appendingPathComponent("bridgeboost-regions.dylib")),
-               let b = sha256Hex(url: profile.installedRegionsDylibURL),
-               a != b {
-                return .updateAvailable
-            }
-            if let a = sha256Hex(url: payloadURL.appendingPathComponent("wine")),
-               let b = sha256Hex(url: profile.installedWineShimURL),
-               a != b {
-                return .updateAvailable
-            }
-            if let a = sha256Hex(url: payloadURL.appendingPathComponent("runtime_loader")),
-               let b = sha256Hex(url: profile.isolatedCrossOverURL.appendingPathComponent("lib/arc-nt/runtime_loader")),
-               a != b {
-                return .updateAvailable
+            let pairedFiles: [(URL, URL)] = [
+                (payloadURL.appendingPathComponent("bridgeboost-regions.dylib"), profile.installedRegionsDylibURL),
+                (payloadURL.appendingPathComponent("wine"), profile.installedWineShimURL),
+                (payloadURL.appendingPathComponent("runtime_loader"), profile.isolatedCrossOverURL.appendingPathComponent("lib/arc-nt/runtime_loader")),
+                (payloadURL.appendingPathComponent("libRuntimeRosettax87"), profile.isolatedCrossOverURL.appendingPathComponent("lib/arc-nt/libRuntimeRosettax87")),
+                (payloadURL.appendingPathComponent("finals-skin-curve/finals-skin-curve.dylib"), profile.isolatedCrossOverURL.appendingPathComponent("lib/finals-skin-curve/finals-skin-curve.dylib"))
+            ]
+            for (src, dst) in pairedFiles {
+                if let a = sha256Hex(url: src),
+                   let b = sha256Hex(url: dst),
+                   a != b {
+                    return .updateAvailable
+                }
             }
         }
         return .upToDate
@@ -256,9 +339,8 @@ enum SystemInspector {
         return issues
     }
 
-    private static func inspectLatestCrash(profile: GameProfile) -> String? {
-        if let wineText = try? String(contentsOf: profile.wineLogURL, encoding: .utf8),
-           wineText.contains("Exception c0000005 in system thread") {
+    private static func inspectLatestCrash(profile: GameProfile, wineLogTail: String?) -> String? {
+        if let wineLogTail, wineLogTail.contains("Exception c0000005 in system thread") {
             return "Native Unix-thread access violation seen in wine log — enable Capture Mode or Update Patch"
         }
         guard let xmlURL = profile.findLatestUnrealCrashContextURL(),
@@ -284,7 +366,8 @@ enum SystemInspector {
         installState: InstallState,
         cacheBytes: UInt64,
         iniIssues: [String],
-        crashSummary: String?
+        crashSummary: String?,
+        wineLogTail: String?
     ) -> [DiagnosticFinding] {
         var list: [DiagnosticFinding] = []
         if !rosettaInstalled {
@@ -338,8 +421,8 @@ enum SystemInspector {
                 detail: iniIssues.joined(separator: " • ") + ". Use Apply Safe Defaults in Configuration."
             ))
         }
-        if let wineText = try? String(contentsOf: profile.wineLogURL, encoding: .utf8),
-           wineText.contains("NtProtectVirtualMemory bad pointer guarded") {
+        if let wineLogTail,
+           wineLogTail.contains("NtProtectVirtualMemory bad pointer guarded") {
             list.append(DiagnosticFinding(
                 severity: .ok,
                 title: "NtProtectVirtualMemory pointer guard active",
@@ -347,7 +430,7 @@ enum SystemInspector {
             ))
         }
         if profile.enableSkinCurveByDefault,
-           let skinText = try? String(contentsOf: profile.skinCurveLogURL, encoding: .utf8) {
+           let skinText = readTailUTF8(url: profile.skinCurveLogURL) {
             let replacedCount = skinText.components(separatedBy: "REPLACE original=").count - 1
             if replacedCount > 0 {
                 list.append(DiagnosticFinding(
@@ -384,6 +467,17 @@ enum SystemInspector {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let digest = SHA256.hash(data: data)
         return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func readTailUTF8(url: URL, maxBytes: UInt64 = 1_048_576) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let size = try? handle.seekToEnd() else { return nil }
+        let start = size > maxBytes ? size - maxBytes : 0
+        try? handle.seek(toOffset: start)
+        let data = (try? handle.readToEnd()) ?? Data()
+        guard !data.isEmpty else { return nil }
+        return String(decoding: data, as: UTF8.self)
     }
 
     private static func directorySize(url: URL) -> UInt64 {

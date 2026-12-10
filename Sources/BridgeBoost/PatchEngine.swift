@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 enum PatchEngineError: LocalizedError {
@@ -47,12 +48,24 @@ actor PatchEngine {
             throw PatchEngineError.prerequisiteMissing("Stock Bridgeplay compatibility tool run script not found at \(profile.stockBridgeplayRunURL.path)")
         }
 
+        let ntdllUnixURL = profile.stockBridgeplayRunnerURL.appendingPathComponent("lib/wine/x86_64-unix/ntdll.so")
+        let stockUUID = Self.readMachOUUID(url: ntdllUnixURL)
+        guard let stockUUID, Self.supportedNtdllUUIDs.contains(stockUUID) else {
+            throw PatchEngineError.prerequisiteMissing(
+                "Unsupported Bridgeplay WineCX build: ntdll.so UUID (\(stockUUID ?? "unknown")) is not recognized by this version of BridgeBoost. Check for a BridgeBoost update before installing."
+            )
+        }
+
         try fm.createDirectory(at: profile.compatRootURL, withIntermediateDirectories: true)
         try fm.createDirectory(at: profile.steamDataURL, withIntermediateDirectories: true)
         try fm.createDirectory(at: profile.compatToolsRootURL, withIntermediateDirectories: true)
 
+        Self.cleanupStaleStageAndBackupDirs(in: profile.compatRootURL)
+        Self.cleanupStaleStageAndBackupDirs(in: profile.compatToolsRootURL)
+
         let stageDir = profile.compatRootURL.appendingPathComponent(".bridgeboost-runtime-stage.\(UUID().uuidString.prefix(8))", isDirectory: true)
-        let toolStageDir = profile.compatToolsRootURL.appendingPathComponent(".bridgeboost-tool-stage.\(UUID().uuidString.prefix(8))", isDirectory: true)
+        // Stage the Steam tool outside compatibilitytools.d so Steam never indexes an incomplete tool if interrupted.
+        let toolStageDir = profile.compatRootURL.appendingPathComponent(".bridgeboost-tool-stage.\(UUID().uuidString.prefix(8))", isDirectory: true)
         defer {
             try? fm.removeItem(at: stageDir)
             try? fm.removeItem(at: toolStageDir)
@@ -127,11 +140,7 @@ actor PatchEngine {
         try await runProcess("/bin/chmod", ["644", skinEnvDst.path], log: log)
 
         log("Generating process-scoped TLS sibling (ntdll-arc.dll)...")
-        let patchTlsScript = payload.appendingPathComponent("patch-winecx-tls.py")
-        guard fm.fileExists(atPath: patchTlsScript.path) else {
-            throw PatchEngineError.payloadMissing("patch-winecx-tls.py (\(patchTlsScript.path))")
-        }
-        try await runProcess("/usr/bin/python3", [patchTlsScript.path, stagedCrossOver.path], log: log)
+        try Self.createPatchedNtdllArc(crossOverRoot: stagedCrossOver)
         try await runProcess("/bin/chmod", ["755", wineWin.appendingPathComponent("ntdll-arc.dll").path], log: log)
 
         for req in [
@@ -156,39 +165,39 @@ actor PatchEngine {
         }
 
         log("Deriving run-base dynamically from installed Bridgeplay Steam tool...")
-        let patchRunBaseScript = payload.appendingPathComponent("patch-run-base.py")
-        guard fm.fileExists(atPath: patchRunBaseScript.path) else {
-            throw PatchEngineError.payloadMissing("patch-run-base.py (\(patchRunBaseScript.path))")
-        }
         let stagedRunBase = toolStageDir.appendingPathComponent("run-base")
-        try await runProcess("/usr/bin/python3", [
-            patchRunBaseScript.path,
-            profile.stockBridgeplayRunURL.path,
-            stagedRunBase.path,
-            profile.isolatedCrossOverShellExpr,
-            profile.launcherSuffix
-        ], log: log)
+        try Self.deriveRunBase(
+            stockRunURL: profile.stockBridgeplayRunURL,
+            destURL: stagedRunBase,
+            isolatedCrossOverShellExpr: profile.isolatedCrossOverShellExpr,
+            launcherSuffix: profile.launcherSuffix
+        )
 
         let stagedLaunchScript = toolStageDir.appendingPathComponent("bridgeboost-run")
         try Self.renderLaunchScript(profile: profile, options: options).write(to: stagedLaunchScript, atomically: true, encoding: .utf8)
 
+        let safeCommentTitle = profile.title
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
         let stagedRun = toolStageDir.appendingPathComponent("run")
         let runShim = """
         #!/bin/zsh
-        # BridgeBoost compatibility entry point (\(profile.title))
+        # BridgeBoost compatibility entry point (\(safeCommentTitle))
         exec "${0:A:h}/bridgeboost-run" "$@"
         """
         try (runShim + "\n").write(to: stagedRun, atomically: true, encoding: .utf8)
 
+        let escapedToolID = Self.vdfEscape(profile.toolID)
+        let escapedDisplayName = Self.vdfEscape(profile.toolDisplayName)
         let compatVDF = """
         "compatibilitytools"
         {
           "compat_tools"
           {
-            "\(profile.toolID)"
+            "\(escapedToolID)"
             {
               "install_path" "."
-              "display_name" "\(profile.toolDisplayName)"
+              "display_name" "\(escapedDisplayName)"
               "from_oslist" "windows"
               "to_oslist" "macos"
             }
@@ -207,6 +216,7 @@ actor PatchEngine {
         try (manifestVDF + "\n").write(to: toolStageDir.appendingPathComponent("toolmanifest.vdf"), atomically: true, encoding: .utf8)
         try (profile.bridgeplayBuildID + "\n").write(to: toolStageDir.appendingPathComponent("build"), atomically: true, encoding: .utf8)
         try ("rosetta\n").write(to: toolStageDir.appendingPathComponent("bridgeboost-flavor"), atomically: true, encoding: .utf8)
+        try (AppUpdater.currentVersionString + "\n").write(to: toolStageDir.appendingPathComponent("bridgeboost-version"), atomically: true, encoding: .utf8)
 
         let stockAlerts = profile.stockBridgeplayToolURL.appendingPathComponent("bridgeplay-alerts.tsv")
         if fm.fileExists(atPath: stockAlerts.path) {
@@ -219,8 +229,8 @@ actor PatchEngine {
         _ = await exitStatus("/usr/bin/xattr", ["-dr", "com.apple.quarantine", toolStageDir.path])
 
         log("Activating isolated runtime and Steam compatibility tool...")
-        try Self.swapDirectory(staged: stageDir, destination: profile.isolatedRuntimeDirURL)
-        try Self.swapDirectory(staged: toolStageDir, destination: profile.installedToolDirURL)
+        try Self.swapDirectory(staged: stageDir, destination: profile.isolatedRuntimeDirURL, backupParent: profile.compatRootURL)
+        try Self.swapDirectory(staged: toolStageDir, destination: profile.installedToolDirURL, backupParent: profile.compatRootURL)
         _ = await exitStatus("/usr/bin/xattr", ["-dr", "com.apple.quarantine", profile.isolatedRuntimeDirURL.path])
         _ = await exitStatus("/usr/bin/xattr", ["-dr", "com.apple.quarantine", profile.installedToolDirURL.path])
         log("Cleared macOS quarantine flags on installed runtime and Steam tool.")
@@ -244,7 +254,11 @@ actor PatchEngine {
         try await runProcess("/bin/chmod", ["755", tempFile.path], log: log)
         try await runProcess("/bin/zsh", ["-n", tempFile.path], log: log)
 
-        _ = try fm.replaceItemAt(targetURL, withItemAt: tempFile)
+        if fm.fileExists(atPath: targetURL.path) {
+            _ = try fm.replaceItemAt(targetURL, withItemAt: tempFile)
+        } else {
+            try fm.moveItem(at: tempFile, to: targetURL)
+        }
         log("Updated launch configuration for \(profile.title).")
     }
 
@@ -489,9 +503,26 @@ actor PatchEngine {
             throw PatchEngineError.prerequisiteMissing("GameUserSettings.ini has not been created yet. Launch \(profile.title) once first.")
         }
 
-        let backupURL = iniURL.deletingLastPathComponent().appendingPathComponent("GameUserSettings.ini.bak-\(Int(Date().timeIntervalSince1970))")
+        let iniDir = iniURL.deletingLastPathComponent()
+        let backupURL = iniDir.appendingPathComponent("GameUserSettings.ini.bak-\(Int(Date().timeIntervalSince1970))")
         try fm.copyItem(at: iniURL, to: backupURL)
         log("Backed up GameUserSettings.ini to \(backupURL.lastPathComponent)")
+        if let items = try? fm.contentsOfDirectory(
+            at: iniDir,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            let oldBackups = items
+                .filter { $0.lastPathComponent.hasPrefix("GameUserSettings.ini.bak-") }
+                .sorted {
+                    let d1 = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                    let d2 = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                    return d1 > d2
+                }
+            for stale in oldBackups.dropFirst(3) {
+                try? fm.removeItem(at: stale)
+            }
+        }
 
         let raw = try String(contentsOf: iniURL, encoding: .utf8)
         let lineEnding = raw.contains("\r\n") ? "\r\n" : "\n"
@@ -528,9 +559,17 @@ actor PatchEngine {
         }
 
         let missing = replacements.keys.filter { !foundKeys.contains($0) }.sorted()
-        if !missing.isEmpty, let secIdx = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "[/Script/EmbarkUserSettings.EmbarkGameUserSettings]" }) {
+        if !missing.isEmpty {
             let insertLines = missing.map { "\($0)=\(replacements[$0]!)" }
-            lines.insert(contentsOf: insertLines, at: secIdx + 1)
+            if let secIdx = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "[/Script/EmbarkUserSettings.EmbarkGameUserSettings]" }) {
+                lines.insert(contentsOf: insertLines, at: secIdx + 1)
+            } else {
+                if let last = lines.last, !last.isEmpty {
+                    lines.append("")
+                }
+                lines.append("[/Script/EmbarkUserSettings.EmbarkGameUserSettings]")
+                lines.append(contentsOf: insertLines)
+            }
         }
 
         let updated = lines.joined(separator: lineEnding)
@@ -581,12 +620,18 @@ actor PatchEngine {
 
     private static func personalRedactionTargets() -> (userName: String, hostCandidates: [String]) {
         let userName = NSUserName()
-        let fullHost = ProcessInfo.processInfo.hostName
+        var hostnameBuffer = [CChar](repeating: 0, count: Int(MAXHOSTNAMELEN) + 1)
+        let fullHost: String
+        if gethostname(&hostnameBuffer, hostnameBuffer.count) == 0 {
+            hostnameBuffer[hostnameBuffer.count - 1] = 0
+            fullHost = String(cString: hostnameBuffer)
+        } else {
+            fullHost = ""
+        }
         let shortHost = fullHost.hasSuffix(".local") ? String(fullHost.dropLast(6)) : fullHost
-        let localizedHost = Host.current().localizedName ?? ""
 
         var hostCandidates: [String] = []
-        for candidate in [fullHost, shortHost, localizedHost] {
+        for candidate in [fullHost, shortHost] {
             let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.count >= 4, !hostCandidates.contains(trimmed) {
                 hostCandidates.append(trimmed)
@@ -658,18 +703,26 @@ actor PatchEngine {
         let syscallsDefault = options.enableSyscallDispatch ? "1" : "0"
         let regionsDefault = options.enableCodeRegions ? "1" : "0"
 
+        let quotedAppID = shellSingleQuote(profile.appID)
+        let mismatchMsg = shellSingleQuote("This compatibility tool is only for \(profile.title) (\(profile.appID)).")
+        let hangMsg = shellSingleQuote("\(profile.title): the last session ended in a hang; the D3DMetal shader cache was cleared once.")
+        let quotedOptIn = shellSingleQuote(profile.optInExesEnvValue)
+        let cacheExeArgs = profile.d3dmCacheExeNames
+            .map(shellSingleQuote)
+            .joined(separator: " ")
+
         var script = """
         #!/bin/zsh
         emulate -LR zsh
         setopt ERR_EXIT NO_UNSET PIPE_FAIL
 
         arc_id=${STEAM_COMPAT_APP_ID:-${SteamAppId:-}}
-        [[ $arc_id == \(profile.appID) ]] || {
-          print -u2 -- "This compatibility tool is only for \(profile.title) (\(profile.appID))."
+        [[ $arc_id == \(quotedAppID) ]] || {
+          print -u2 -- \(mismatchMsg)
           exit 1
         }
         for arc_other_id in "${SteamAppId:-}" "${SteamGameId:-}"; do
-          [[ -z $arc_other_id || $arc_other_id == 0 || $arc_other_id == \(profile.appID) ]] || {
+          [[ -z $arc_other_id || $arc_other_id == 0 || $arc_other_id == \(quotedAppID) ]] || {
             print -u2 -- "Conflicting Steam application ID; refusing this launch."
             exit 1
           }
@@ -695,10 +748,6 @@ actor PatchEngine {
 
         """
 
-        let cacheExeArgs = profile.d3dmCacheExeNames
-            .map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-            .joined(separator: " ")
-
         script += """
         case ${1:-} in
           run|waitforexitandrun)
@@ -712,7 +761,7 @@ actor PatchEngine {
                   for arc_exe in \(cacheExeArgs); do
                     [[ ! -d "$arc_d3dm_root/$arc_exe" ]] || /bin/rm -rf -- "$arc_d3dm_root/$arc_exe"
                   done
-                  print -u2 -- "\(profile.title): the last session ended in a hang; the D3DMetal shader cache was cleared once."
+                  print -u2 -- \(hangMsg)
                   break
                 fi
               done
@@ -726,7 +775,9 @@ actor PatchEngine {
         script += """
         arc_runtime="\(profile.isolatedCrossOverShellExpr)"
 
-        export BRIDGE_OPTIN_EXES="${BRIDGE_OPTIN_EXES:-\(profile.optInExesEnvValue)}"
+        bb_default_optin=\(quotedOptIn)
+        export BRIDGE_OPTIN_EXES="${BRIDGE_OPTIN_EXES:-$bb_default_optin}"
+        unset bb_default_optin
         export ARC_PREVIEW_CODE_REGIONS="${ARC_PREVIEW_CODE_REGIONS:-\(regionsDefault)}"
         export ARC_NT_USE_AOT="${ARC_NT_USE_AOT:-\(syscallsDefault)}"
         export ARC_WINE_SYSCALL_DISPATCH="${ARC_WINE_SYSCALL_DISPATCH:-\(syscallsDefault)}"
@@ -776,12 +827,16 @@ actor PatchEngine {
         if options.enableSkinCurve {
             script += """
             export FINALS_SKIN_CURVE_LOG="${FINALS_SKIN_CURVE_LOG:-$STEAM_COMPAT_DATA_PATH/finals-skin-curve.log}"
-            source "$arc_runtime/lib/finals-skin-curve/env.zsh" notproton
+            source "$arc_runtime/lib/finals-skin-curve/env.zsh" notproton || {
+              print -u2 -- "BridgeBoost: skin-curve shader patch check failed. Reinstall the patch in BridgeBoost."
+              exit 1
+            }
 
             """
         }
 
         if !profile.defaultLaunchArgs.isEmpty {
+            let quotedArgs = profile.defaultLaunchArgs.map(shellSingleQuote).joined(separator: " ")
             script += """
             case ${1:-} in
               run|waitforexitandrun)
@@ -792,7 +847,7 @@ actor PatchEngine {
                   esac
                 done
                 if (( ! arc_has_language )); then
-                  set -- "$@" \(profile.defaultLaunchArgs.joined(separator: " "))
+                  set -- "$@" \(quotedArgs)
                 fi
                 ;;
             esac
@@ -806,9 +861,325 @@ actor PatchEngine {
         return script
     }
 
-    private static func swapDirectory(staged: URL, destination: URL) throws {
+    static func shellSingleQuote(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    static func vdfEscape(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    private static let supportedNtdllUUIDs: Set<String> = [
+        "51a98c89-6a27-35fa-9209-dff6fbe14396",
+        "adc45584-5ef7-3829-b5b9-76d2d9b8e0d4",
+        "1ecf35e8-8e89-3769-a20e-5aead4c2cd0f",
+        "464318a8-e76e-3d10-8d36-3a893dac6248"
+    ]
+
+    static func readMachOUUID(url: URL) -> String? {
+        guard let data = try? Data(contentsOf: url), data.count >= 32 else { return nil }
+        func u32(_ offset: Int) -> UInt32 {
+            UInt32(data[offset])
+                | (UInt32(data[offset + 1]) << 8)
+                | (UInt32(data[offset + 2]) << 16)
+                | (UInt32(data[offset + 3]) << 24)
+        }
+        let magic = u32(0)
+        guard magic == 0xfeed_facf else { return nil }
+        let ncmds = u32(16)
+        var offset = 32
+        for _ in 0..<ncmds {
+            guard offset + 8 <= data.count else { break }
+            let cmd = u32(offset)
+            let cmdSize = Int(u32(offset + 4))
+            guard cmdSize >= 8, offset + cmdSize <= data.count else { break }
+            if cmd == 0x1b, cmdSize >= 24 { // LC_UUID
+                let b = data[(offset + 8)..<(offset + 24)]
+                let hex = b.map { String(format: "%02x", $0) }.joined()
+                let idx0 = hex.startIndex
+                let idx8 = hex.index(idx0, offsetBy: 8)
+                let idx12 = hex.index(idx8, offsetBy: 4)
+                let idx16 = hex.index(idx12, offsetBy: 4)
+                let idx20 = hex.index(idx16, offsetBy: 4)
+                return "\(hex[idx0..<idx8])-\(hex[idx8..<idx12])-\(hex[idx12..<idx16])-\(hex[idx16..<idx20])-\(hex[idx20...])"
+            }
+            offset += cmdSize
+        }
+        return nil
+    }
+
+    private static func createPatchedNtdllArc(crossOverRoot: URL) throws {
+        let source = crossOverRoot.appendingPathComponent("lib/wine/x86_64-windows/ntdll.dll")
+        let target = crossOverRoot.appendingPathComponent("lib/wine/x86_64-windows/ntdll-arc.dll")
         let fm = FileManager.default
-        let backup = destination.deletingLastPathComponent().appendingPathComponent(".\(destination.lastPathComponent).backup.\(UUID().uuidString.prefix(6))")
+        guard fm.fileExists(atPath: source.path) else {
+            throw PatchEngineError.prerequisiteMissing("Missing ntdll.dll at \(source.path)")
+        }
+        let original = try Data(contentsOf: source)
+        let digest = SHA256.hash(data: original).map { String(format: "%02x", $0) }.joined()
+        let expectedSha = "4573d521671a48212670e7543aa9ebf0921e383dada69477f677f435df2bef5a"
+        guard digest == expectedSha else {
+            throw PatchEngineError.prerequisiteMissing("Unsupported ntdll.dll SHA-256: \(digest)")
+        }
+
+        let guardOffset = 0x637B6
+        let patchOffset = 0x637B8
+        let expectedGuard: [UInt8] = [0x85, 0xc0, 0x75, 0x76, 0x65, 0x48, 0x8b, 0x3c, 0x25, 0x30, 0x00, 0x00, 0x00]
+        guard guardOffset + expectedGuard.count <= original.count,
+              Array(original[guardOffset..<(guardOffset + expectedGuard.count)]) == expectedGuard,
+              Array(original[patchOffset..<(patchOffset + 2)]) == [0x75, 0x76] else {
+            throw PatchEngineError.prerequisiteMissing("CW HACK 18756 guard bytes do not match expected loader_init sequence.")
+        }
+
+        var patched = original
+        patched[patchOffset] = 0xEB
+
+        // Zero and recompute the PE optional header checksum field (optional + 64).
+        guard 0x40 <= patched.count else {
+            throw PatchEngineError.prerequisiteMissing("Invalid PE header in ntdll.dll")
+        }
+        let peOffset = Int(UInt32(patched[0x3C])
+            | (UInt32(patched[0x3D]) << 8)
+            | (UInt32(patched[0x3E]) << 16)
+            | (UInt32(patched[0x3F]) << 24))
+        let checksumOffset = peOffset + 24 + 64
+        guard checksumOffset + 4 <= patched.count else {
+            throw PatchEngineError.prerequisiteMissing("PE optional header checksum out of bounds in ntdll.dll")
+        }
+        for i in 0..<4 {
+            patched[checksumOffset + i] = 0
+        }
+        var checksum: UInt32 = 0
+        var idx = 0
+        while idx < patched.count {
+            let lo = UInt32(patched[idx])
+            let hi = (idx + 1 < patched.count) ? UInt32(patched[idx + 1]) : 0
+            checksum &+= (lo | (hi << 8))
+            checksum = (checksum & 0xFFFF) &+ (checksum >> 16)
+            idx += 2
+        }
+        checksum = (checksum & 0xFFFF) &+ (checksum >> 16)
+        let finalChecksum = checksum &+ UInt32(patched.count)
+        patched[checksumOffset] = UInt8(finalChecksum & 0xFF)
+        patched[checksumOffset + 1] = UInt8((finalChecksum >> 8) & 0xFF)
+        patched[checksumOffset + 2] = UInt8((finalChecksum >> 16) & 0xFF)
+        patched[checksumOffset + 3] = UInt8((finalChecksum >> 24) & 0xFF)
+
+        if fm.fileExists(atPath: target.path) {
+            try fm.removeItem(at: target)
+        }
+        try patched.write(to: target, options: .atomic)
+    }
+
+    private static func deriveRunBase(
+        stockRunURL: URL,
+        destURL: URL,
+        isolatedCrossOverShellExpr: String,
+        launcherSuffix: String
+    ) throws {
+        func replaceOnce(_ text: String, _ old: String, _ new: String, label: String) throws -> String {
+            let parts = text.components(separatedBy: old)
+            let count = parts.count - 1
+            guard count == 1 else {
+                throw PatchEngineError.prerequisiteMissing(
+                    "patch-run-base: anchor '\(label)' expected 1 match in Bridgeplay run script, found \(count)"
+                )
+            }
+            return parts[0] + new + parts[1]
+        }
+
+        var text = try String(contentsOf: stockRunURL, encoding: .utf8)
+
+        text = try replaceOnce(
+            text,
+            "if [ -n \"$np_tool_dir\" ] && [ -r \"$np_tool_dir/flavor\" ]; then\n  read -r np_flavor < \"$np_tool_dir/flavor\" || np_flavor=\"\"\nfi",
+            "if [ -n \"$np_tool_dir\" ] && [ -r \"$np_tool_dir/flavor\" ]; then\n  read -r np_flavor < \"$np_tool_dir/flavor\" || np_flavor=\"\"\nelif [ -n \"$np_tool_dir\" ] && [ -r \"$np_tool_dir/bridgeboost-flavor\" ]; then\n  read -r np_flavor < \"$np_tool_dir/bridgeboost-flavor\" || np_flavor=\"\"\nelif [ -n \"$np_tool_dir\" ] && [ -r \"$np_tool_dir/finals-flavor\" ]; then\n  read -r np_flavor < \"$np_tool_dir/finals-flavor\" || np_flavor=\"\"\nfi",
+            label: "flavor-fallback"
+        )
+
+        text = try replaceOnce(
+            text,
+            """
+            CX_ROOT="$np_support/runners/crossover-$np_build/CrossOver"
+            export CX_ROOT
+            # CrossOver initializes Rosetta's Windows thread-state support even without D3DMetal.
+            if [ -f "$CX_ROOT/lib64/apple_gptk/external/libd3dshared.dylib" ]; then
+              export CX_APPLEGPTK_LIBD3DSHARED_PATH="$CX_ROOT/lib64/apple_gptk/external/libd3dshared.dylib"
+            fi
+            # WineCX with a Game Porting Toolkit linked in keeps libd3dshared in its own lib/external.
+            if [ -z "${CX_APPLEGPTK_LIBD3DSHARED_PATH:-}" ] \\
+              && [ -f "$CX_ROOT/lib/notproton-backends/d3dmetal.enabled" ] \\
+              && [ -f "$CX_ROOT/lib/external/libd3dshared.dylib" ]; then
+              export CX_APPLEGPTK_LIBD3DSHARED_PATH="$CX_ROOT/lib/external/libd3dshared.dylib"
+            fi
+            """,
+            """
+            CX_ROOT="\(isolatedCrossOverShellExpr)"
+            export CX_ROOT
+            export ARC_NT_WINE_DIR="$CX_ROOT/lib/wine/x86_64-unix"
+            export ARC_PREVIEW_HELPER_PATH="$CX_ROOT/lib/arc-preview/bridgeboost-regions.dylib"
+            export ARC_PREVIEW_NTDLL_PATH="$CX_ROOT/lib/wine/x86_64-windows/ntdll-arc.dll"
+            export CX_APPLEGPTK_LIBD3DSHARED_PATH="$CX_ROOT/lib/external/libd3dshared.dylib"
+            export D3DMETAL_FRAMEWORK_PATH="$CX_ROOT/lib/external/D3DMetal.framework/D3DMetal"
+            """,
+            label: "cx-root-and-arc-paths"
+        )
+
+        text = try replaceOnce(
+            text,
+            "  install_legacycompat\n  link_legacy_steam_dll",
+            "  install_legacycompat\n  # Patched isolated launches do not need a Steam.dll link in the game directory.\n  # link_legacy_steam_dll",
+            label: "skip-link-legacy-steam-dll"
+        )
+
+        text = try replaceOnce(
+            text,
+            "loader_root=\"$np_support/launchers/$app_id\"",
+            "loader_root=\"$np_support/launchers/${app_id}-\(launcherSuffix)\"",
+            label: "loader-root-isolation"
+        )
+
+        let launchProgressLog = "\"$np_support/launchers/$app_id/bridgeplay-wine.log\" \"$$\""
+        if text.contains(launchProgressLog) {
+            text = try replaceOnce(
+                text,
+                launchProgressLog,
+                "\"$np_support/launchers/${app_id}-\(launcherSuffix)/bridgeplay-wine.log\" \"$$\"",
+                label: "launch-progress-wine-log"
+            )
+        }
+
+        text = try replaceOnce(
+            text,
+            "<key>CFBundleIdentifier</key><string>com.notproton.launcher.$app_id</string>",
+            "<key>CFBundleIdentifier</key><string>com.notproton.launcher.$app_id.\(launcherSuffix)</string>",
+            label: "bundle-id-isolation"
+        )
+
+        text = try replaceOnce(
+            text,
+            """
+            [ "$bundle_fast" = 1 ] || stage_loader
+            original_loader=$WINELOADER
+            if [ -x "$loader_macos/wine" ]; then
+              WINELOADER="$loader_app/Contents/MacOS/wine"
+              # A loader with com.apple.developer.* entitlements (CrossOver 27's, backed by a
+              # provisioning profile in its own wine.app) is killed when run from the game's bundle,
+              # so it runs where it is.
+              if /usr/bin/codesign -d --entitlements - "$loader_macos/wine" 2>/dev/null | grep -q 'com\\.apple\\.developer\\.'; then
+                WINELOADER=$original_loader
+                loader_hosts_ntdll=0
+                echo "loader needs its own wine.app; running the engine's own loader" >> "$log" 2>&1 || true
+              elif [ "$loader_hosts_ntdll" = 1 ]; then
+                echo "loader and ntdll staged in bundle for game mode" >> "$log" 2>&1 || true
+              else
+                echo "loader staged in bundle for game mode" >> "$log" 2>&1 || true
+              fi
+            elif [ "$bundle_fast" = 1 ]; then
+              WINELOADER=$bundle_loader
+              loader_hosts_ntdll=$bundle_hosts
+              echo "loader in the bundle unchanged since the last good launch" >> "$log" 2>&1 || true
+            else
+              echo "loader staging failed, game mode unavailable" >> "$log" 2>&1 || true
+            fi
+            """,
+            """
+            loader_hosts_ntdll=0
+            original_loader=$WINELOADER
+            echo "preserving private patched wine shim at $WINELOADER" >> "$log" 2>&1 || true
+            """,
+            label: "preserve-private-wine-shim"
+        )
+
+        text = try replaceOnce(
+            text,
+            "if [ -n \"\\$STEAM_DYLD_INSERT_LIBRARIES\" ]; then\n  if [ -f \"\\$shim\" ]; then",
+            "if [ -n \"\\$STEAM_DYLD_INSERT_LIBRARIES\" ]; then\n  if [ -f \"\\$shim\" ] && [ \"\\${BRIDGEBOOST_SKIP_OVERLAY_SHIM:-\\${FINALS_SKIP_OVERLAY_SHIM:-0}}\" != 1 ]; then",
+            label: "gate-overlay-shim"
+        )
+
+        text = try replaceOnce(
+            text,
+            "[ -n \"\\$NOTPROTON_GAME_CWD\" ] && cd \"\\$NOTPROTON_GAME_CWD\"",
+            """
+            if [ "\\${ARC_PREVIEW_CODE_REGIONS:-0}" = 1 ]; then
+              if [ ! -f "\\$ARC_PREVIEW_HELPER_PATH" ]; then
+                echo "BridgeBoost: required regions helper is missing (\\$ARC_PREVIEW_HELPER_PATH)" >&2
+                exit 1
+              fi
+              export DYLD_INSERT_LIBRARIES="\\$ARC_PREVIEW_HELPER_PATH\\${DYLD_INSERT_LIBRARIES:+:\\$DYLD_INSERT_LIBRARIES}"
+            fi
+            if [ "\\${BRIDGEBOOST_DYLD_DIAG:-\\${FINALS_DYLD_DIAG:-0}}" = 1 ]; then
+              export DYLD_PRINT_SEGMENTS=1
+            fi
+            [ -n "\\$NOTPROTON_GAME_CWD" ] && cd "\\$NOTPROTON_GAME_CWD"
+            """,
+            label: "inject-code-regions-and-diag"
+        )
+
+        text = try replaceOnce(
+            text,
+            "s/^(CX_APPLEGPTK_LIBD3DSHARED_PATH|",
+            "s/^(BRIDGE_OPTIN_EXES|ARC_[A-Z0-9_]*|D3DMETAL_FRAMEWORK_PATH|CX_APPLEGPTK_LIBD3DSHARED_PATH|",
+            label: "forward-env-regex"
+        )
+
+        text = try replaceOnce(
+            text,
+            "(DYLD_* | PATH | HOME | CX_ROOT | CX_HOME | STEAM_COMPAT_* | STEAM_DYLD_INSERT_LIBRARIES | \\",
+            "(BRIDGE_OPTIN_EXES | ARC_* | DYLD_* | PATH | HOME | CX_ROOT | CX_HOME | D3DMETAL_FRAMEWORK_PATH | STEAM_COMPAT_* | STEAM_DYLD_INSERT_LIBRARIES | \\",
+            label: "notproton-env-reserved"
+        )
+
+        text = try replaceOnce(
+            text,
+            "set -- \\\n  --env CX_ROOT=\"$CX_ROOT\" \\\n  --env CX_HOME=\"$CX_HOME\" \\\n",
+            """
+            set -- \\
+              --env CX_ROOT="$CX_ROOT" \\
+              --env CX_HOME="$CX_HOME" \\
+              --env BRIDGE_OPTIN_EXES="${BRIDGE_OPTIN_EXES:-}" \\
+              --env ARC_PREVIEW_CODE_REGIONS="${ARC_PREVIEW_CODE_REGIONS:-1}" \\
+              --env ARC_NT_USE_AOT="${ARC_NT_USE_AOT:-1}" \\
+              --env ARC_WINE_SYSCALL_DISPATCH="${ARC_WINE_SYSCALL_DISPATCH:-1}" \\
+              --env ARC_NT_WINE_DIR="$ARC_NT_WINE_DIR" \\
+              --env ARC_PREVIEW_HELPER_PATH="$ARC_PREVIEW_HELPER_PATH" \\
+              --env ARC_PREVIEW_NTDLL_PATH="$ARC_PREVIEW_NTDLL_PATH" \\
+              --env D3DMETAL_FRAMEWORK_PATH="$D3DMETAL_FRAMEWORK_PATH" \\
+              --env BRIDGEBOOST_SKIP_OVERLAY_SHIM="${BRIDGEBOOST_SKIP_OVERLAY_SHIM:-${FINALS_SKIP_OVERLAY_SHIM:-0}}" \\
+              --env BRIDGEBOOST_DYLD_DIAG="${BRIDGEBOOST_DYLD_DIAG:-${FINALS_DYLD_DIAG:-0}}" \\
+
+            """,
+            label: "explicit-env-flags"
+        )
+
+        let fm = FileManager.default
+        try fm.createDirectory(at: destURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try text.write(to: destURL, atomically: true, encoding: .utf8)
+    }
+
+    private static func cleanupStaleStageAndBackupDirs(in directory: URL) {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
+            return
+        }
+        for item in items {
+            let name = item.lastPathComponent
+            if name.hasPrefix(".bridgeboost-runtime-stage.")
+                || name.hasPrefix(".bridgeboost-tool-stage.")
+                || (name.hasPrefix(".") && name.contains(".backup.")) {
+                try? fm.removeItem(at: item)
+            }
+        }
+    }
+
+    private static func swapDirectory(staged: URL, destination: URL, backupParent: URL) throws {
+        let fm = FileManager.default
+        let backup = backupParent.appendingPathComponent(".\(destination.lastPathComponent).backup.\(UUID().uuidString.prefix(6))")
         var movedOld = false
         if fm.fileExists(atPath: destination.path) {
             try fm.moveItem(at: destination, to: backup)
@@ -827,6 +1198,41 @@ actor PatchEngine {
         }
     }
 
+    private final class LockedLineBuffer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var pending = ""
+
+        func appendAndDrainLines(_ chunk: String) -> [String] {
+            lock.lock()
+            defer { lock.unlock() }
+            pending.append(chunk)
+            var out: [String] = []
+            while let nl = pending.firstIndex(of: "\n") {
+                let line = String(pending[..<nl]).trimmingCharacters(in: .newlines)
+                pending.removeSubrange(...nl)
+                if !line.isEmpty {
+                    out.append(line)
+                }
+            }
+            return out
+        }
+
+        func drainRemaining(_ tail: String?) -> [String] {
+            lock.lock()
+            defer { lock.unlock() }
+            if let tail, !tail.isEmpty {
+                pending.append(tail)
+            }
+            guard !pending.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                pending.removeAll()
+                return []
+            }
+            let lines = pending.components(separatedBy: .newlines).filter { !$0.isEmpty }
+            pending.removeAll()
+            return lines
+        }
+    }
+
     private func runProcess(_ executable: String, _ args: [String], env: [String: String]? = nil, log: Logger?) async throws {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -841,36 +1247,22 @@ actor PatchEngine {
                 process.standardOutput = pipe
                 process.standardError = pipe
 
-                let bufferLock = NSLock()
-                var pending = ""
+                let lineBuffer = LockedLineBuffer()
                 pipe.fileHandleForReading.readabilityHandler = { handle in
                     let data = handle.availableData
                     guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
-                    bufferLock.lock()
-                    pending.append(chunk)
-                    while let nl = pending.firstIndex(of: "\n") {
-                        let line = String(pending[..<nl]).trimmingCharacters(in: .newlines)
-                        pending.removeSubrange(...nl)
-                        if !line.isEmpty {
-                            log?(line)
-                        }
+                    for line in lineBuffer.appendAndDrainLines(chunk) {
+                        log?(line)
                     }
-                    bufferLock.unlock()
                 }
 
                 process.terminationHandler = { proc in
                     pipe.fileHandleForReading.readabilityHandler = nil
-                    let tail = pipe.fileHandleForReading.readDataToEndOfFile()
-                    bufferLock.lock()
-                    if let s = String(data: tail, encoding: .utf8), !s.isEmpty {
-                        pending.append(s)
+                    let tailData = pipe.fileHandleForReading.readDataToEndOfFile()
+                    let tail = String(data: tailData, encoding: .utf8)
+                    for line in lineBuffer.drainRemaining(tail) {
+                        log?(line)
                     }
-                    if !pending.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        for line in pending.components(separatedBy: .newlines) where !line.isEmpty {
-                            log?(line)
-                        }
-                    }
-                    bufferLock.unlock()
 
                     if proc.terminationStatus == 0 {
                         continuation.resume()

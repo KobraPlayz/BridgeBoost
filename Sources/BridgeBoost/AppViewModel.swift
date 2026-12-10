@@ -33,6 +33,9 @@ final class AppViewModel: ObservableObject {
     private let engine = PatchEngine()
     private let updater = AppUpdater()
     private var suppressOptionWrite = false
+    private var refreshGeneration: UInt64 = 0
+    private var refreshTask: Task<Void, Never>?
+    var allowTerminateForSelfUpdate = false
 
     var availableAppUpdate: AppReleaseInfo? {
         if case .updateAvailable(let info) = updateState {
@@ -48,18 +51,17 @@ final class AppViewModel: ObservableObject {
     init() {
         let loadedProfiles = ProfileStore.loadAll()
         let first = loadedProfiles[0]
-        let payload = PatchEngine.resolvePayloadURL()
-        let initialSnapshot = SystemInspector.collect(profile: first, payloadURL: payload)
+        let initialSnapshot = SystemSnapshot.placeholder(profile: first)
         let savedChannel = UpdateChannel.loadSaved()
         self.profiles = loadedProfiles
         self.selectedProfileID = first.id
         self.snapshot = initialSnapshot
         self.updateChannel = savedChannel
-        self.options = RuntimeOptions.load(
-            from: first.launchScriptURL,
-            profile: first,
+        self.options = RuntimeOptions.recommended(
+            for: first,
             supportsRaytracing: initialSnapshot.supportsRaytracing
         )
+        refresh()
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             await self?.checkForAppUpdates(silent: true)
@@ -78,21 +80,32 @@ final class AppViewModel: ObservableObject {
     }
 
     func refresh() {
+        refreshGeneration &+= 1
+        let gen = refreshGeneration
+        refreshTask?.cancel()
+
         let currentProfile = selectedProfile
         let payload = PatchEngine.resolvePayloadURL()
-        Task.detached(priority: .userInitiated) {
-            let fresh = SystemInspector.collect(profile: currentProfile, payloadURL: payload)
-            let loadedOpts = RuntimeOptions.load(
-                from: currentProfile.launchScriptURL,
-                profile: currentProfile,
-                supportsRaytracing: fresh.supportsRaytracing
-            )
-            await MainActor.run {
-                self.snapshot = fresh
-                self.suppressOptionWrite = true
-                self.options = loadedOpts
-                self.suppressOptionWrite = false
+        refreshTask = Task { [weak self] in
+            let (fresh, loadedOpts) = await Task.detached(priority: .userInitiated) {
+                let fresh = SystemInspector.collect(profile: currentProfile, payloadURL: payload)
+                let loadedOpts = RuntimeOptions.load(
+                    from: currentProfile.launchScriptURL,
+                    profile: currentProfile,
+                    supportsRaytracing: fresh.supportsRaytracing
+                )
+                return (fresh, loadedOpts)
+            }.value
+            guard let self,
+                  !Task.isCancelled,
+                  self.refreshGeneration == gen,
+                  self.selectedProfileID == currentProfile.id else {
+                return
             }
+            self.snapshot = fresh
+            self.suppressOptionWrite = true
+            self.options = loadedOpts
+            self.suppressOptionWrite = false
         }
     }
 
@@ -295,7 +308,8 @@ final class AppViewModel: ObservableObject {
     }
 
     func installAppUpdate() {
-        guard let release = availableAppUpdate else { return }
+        guard !isBusy, let release = availableAppUpdate else { return }
+        allowTerminateForSelfUpdate = true
         runTask(title: "Updating BridgeBoost to \(release.tagName)") { [updater] logger in
             try await updater.downloadAndInstall(release: release, log: logger)
         } successMessage: {
@@ -390,6 +404,7 @@ final class AppViewModel: ObservableObject {
             } catch {
                 await MainActor.run {
                     self.isBusy = false
+                    self.allowTerminateForSelfUpdate = false
                     self.activeTaskTitle = ""
                     self.appendLog("ERROR: \(error.localizedDescription)")
                     self.banner = BannerMessage(kind: .error, text: error.localizedDescription)

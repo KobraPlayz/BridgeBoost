@@ -1,6 +1,6 @@
 # BridgeBoost Testing Wishlist
 
-Community testing wishlist compiled from games reported as broken on stock [Bridgeplay](https://bridgeplay.dev), grouped by how likely BridgeBoost's 64-bit Rosetta syscall, WineCX `NtProtectVirtualMemory`/TLS, Metal thread-safety, or DXR guards are to help.
+Community testing wishlist compiled from games reported as broken on stock [Bridgeplay](https://bridgeplay.dev), grouped by how likely BridgeBoost's 64-bit Rosetta syscall, WineCX `NtProtectVirtualMemory`/TLS, Metal thread-safety, DXR guards, or GStreamer ASF/WMV demuxer (`libgstasf.dylib`) are to help.
 
 - Confirmed working & blocked games: **[COMPATIBILITY.md](COMPATIBILITY.md)**
 - Submit a test result or Debug Bundle: **[Game Compatibility Report](https://github.com/KobraPlayz/BridgeBoost/issues/new/choose)**
@@ -14,10 +14,11 @@ Community testing wishlist compiled from games reported as broken on stock [Brid
 | Game | Steam AppID | Verified Scope | Notes |
 | --- | --- | --- | --- |
 | **THE FINALS** | [`2073850`](https://store.steampowered.com/app/2073850/) | Practice Range & Live Multiplayer | Verified on M2 Max (macOS 27.2) and M4 Pro (macOS 27.3). See [COMPATIBILITY.md](COMPATIBILITY.md). |
+| **Street Fighter™ 6 Demo** | [`2154900`](https://store.steampowered.com/app/2154900/) | Intro Cutscenes, Menus & Matches | Fixed by bundled `libgstasf.dylib` (WMV/ASF demuxer). Locked 60 FPS + audio on M2 Max (macOS 27.2). See [COMPATIBILITY.md](COMPATIBILITY.md). |
 
 ## High-Priority Test Candidates
 
-All **25** real-AppID games from the Bridgeplay broken list whose failure patterns line up directly with BridgeBoost's Rosetta 2, `NtProtectVirtualMemory`, TLS, or DXR compatibility layers:
+All **24** real-AppID games from the Bridgeplay broken list whose failure patterns line up directly with BridgeBoost's Rosetta 2, `NtProtectVirtualMemory`, TLS, or DXR compatibility layers:
 
 | Game | Steam AppID | Stock Bridgeplay Reports | Why BridgeBoost May Help |
 | --- | --- | --- | --- |
@@ -27,7 +28,6 @@ All **25** real-AppID games from the Bridgeplay broken list whose failure patter
 | Microsoft Flight Simulator 2024 | [`2537590`](https://store.steampowered.com/app/2537590/) | 3 broken / 0 issues / 0 playable | Heavy 64-bit DX12 sim; benefits from Metal TSD shader fix, DXR-off, and fast syscalls |
 | Overwatch® | [`2357570`](https://store.steampowered.com/app/2357570/) | 3 broken / 5 issues / 0 playable | Modern 64-bit DX11/DX12 Steam client without kernel AC; prime target for Metal TSD + fast Rosetta syscall fixes |
 | Resident Evil Village Gold Edition Gameplay Demo | [`2062120`](https://store.steampowered.com/app/2062120/) | 3 broken / 0 issues / 0 playable | 64-bit RE Engine DX12; benefits directly from Metal TSD, M1/M2 DXR-off, and Wine memory fixes |
-| Street Fighter 6 Demo | [`2154900`](https://store.steampowered.com/app/2154900/) | 3 broken / 1 issues / 0 playable | 64-bit RE Engine DX12 (note: demo/RE Engine shader compilation benefits from Metal TSD + memory guard; check Denuvo if full game) |
 | A Way Out | [`1222700`](https://store.steampowered.com/app/1222700/) | 2 broken / 0 issues / 0 playable | 64-bit UE4 co-op title (EA App launcher caveat, no kernel AC); engine benefits from UE4/DXR/TSD fixes |
 | Age of Mythology: Retold | [`1934680`](https://store.steampowered.com/app/1934680/) | 2 broken / 1 issues / 0 playable | 64-bit DX12 title; likely hits D3DMetal / memory-protection / TLS paths fixed by BridgeBoost |
 | Borderlands 3 | [`397540`](https://store.steampowered.com/app/397540/) | 2 broken / 0 issues / 0 playable | 64-bit UE4 DX11/DX12; benefits from DXR-off, shader cache handling, and fast Rosetta syscalls |

@@ -32,9 +32,11 @@
 > [!NOTE]
 > **What it cannot fix:** Like all Wine/Rosetta setups on macOS, BridgeBoost cannot run games requiring Windows kernel-mode anti-cheat (Vanguard, BattlEye, Ricochet, EA Javelin), and it is **not** a blanket fix for all Denuvo Anti-Tamper DRM — games that execute unemulated Rosetta 2 CPU instructions still won't boot. Check **[COMPATIBILITY.md](COMPATIBILITY.md)** before testing.
 
-### Current Status (`v1.0.0-beta.7`)
+### Current Status (`v1.0.0-beta.8`)
 
-- **Verified:** **THE FINALS** *(Practice Range & Live Multiplayer on Apple M2 Max / macOS 27.2 — **90–120 FPS on Medium**, **~60 FPS on High**; community-verified on Apple M4 Pro 24 GB / macOS 27.3 — **~100 FPS @ 1440p**).*
+- **Verified:**
+  - **THE FINALS** *(UE5 — Practice Range & Live Multiplayer on Apple M2 Max / macOS 27.2: **90–120 FPS on Medium**, **~60 FPS on High**; community-verified on Apple M4 Pro 24 GB / macOS 27.3: **~100 FPS @ 1440p**).*
+  - **Street Fighter™ 6 Demo** *(RE Engine — Intro cutscenes, menus, audio & matches on Apple M2 Max / macOS 27.2: locked **60 FPS**, fixing stock Bridgeplay's black-screen WMV/ASF crash via bundled `libgstasf.dylib`).*
 - **Experimental:** M1/M3/M5 chips and custom Windows Steam games via **`+ Add Game...`** — see **[COMPATIBILITY.md](COMPATIBILITY.md)** for the tested games list.
 - **AI-Assisted Development:** Built with AI coding assistance and tested hands-on on real Apple Silicon hardware (M2 Max, macOS 27.2). Contributions, code audits, and bug reports are welcome.
 
@@ -54,7 +56,7 @@
 ## Quick Start
 
 1. **Install [Bridgeplay](https://bridgeplay.dev)** ([GitHub](https://github.com/raymondchins/Bridgeplay)) and make sure its `crossover-winecx-11.17` runner is installed.
-2. **Download BridgeBoost:** grab **`BridgeBoost-v1.0.0-beta.7-macOS.zip`** from **[Releases](https://github.com/KobraPlayz/BridgeBoost/releases)**, unzip it, and move `BridgeBoost.app` to `/Applications`.
+2. **Download BridgeBoost:** grab **`BridgeBoost-v1.0.0-beta.8-macOS.zip`** from **[Releases](https://github.com/KobraPlayz/BridgeBoost/releases)**, unzip it, and move `BridgeBoost.app` to `/Applications`.
 3. **Clear quarantine once** *(releases are ad-hoc signed without a paid Apple Developer ID)*:
    ```zsh
    xattr -cr /Applications/BridgeBoost.app

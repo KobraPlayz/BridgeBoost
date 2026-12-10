@@ -4,6 +4,8 @@ Community-tracked compatibility status for games tested with **BridgeBoost** ([B
 
 > Before reporting a new game, test it on **stock Bridgeplay** first so you can tell whether BridgeBoost changes startup or stability.
 
+Looking for untested games that need community testing? See **[TESTING.md](TESTING.md)**.
+
 ---
 
 ## Status Legend

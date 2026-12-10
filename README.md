@@ -11,7 +11,7 @@
 [![License](https://img.shields.io/badge/license-MIT-16a34a)](LICENSE)
 [![Compatibility](https://img.shields.io/badge/games-Compatibility_List-0284c7)](COMPATIBILITY.md)
 
-**[Download Latest Beta](https://github.com/KobraPlayz/BridgeBoost/releases)** · **[Get Bridgeplay](https://bridgeplay.dev)** · **[Compatibility List](COMPATIBILITY.md)** · **[Report a Game](https://github.com/KobraPlayz/BridgeBoost/issues/new/choose)**
+**[Download Latest Beta](https://github.com/KobraPlayz/BridgeBoost/releases)** · **[Get Bridgeplay](https://bridgeplay.dev)** · **[Compatibility List](COMPATIBILITY.md)** · **[Testing Wishlist](TESTING.md)** · **[Report a Game](https://github.com/KobraPlayz/BridgeBoost/issues/new/choose)**
 
 </div>
 
@@ -84,6 +84,7 @@ You still launch every game through **normal macOS Steam** (the green Play butto
 ## Testing Other Games & Reporting Bugs
 
 Check **[COMPATIBILITY.md](COMPATIBILITY.md)** first for confirmed games and community test results.
+Looking for games to test? Check **[TESTING.md](TESTING.md)** for high-priority candidates currently broken on stock Bridgeplay.
 
 1. **Test on stock [Bridgeplay](https://bridgeplay.dev) first** so you know how the game behaves without patches. *(Games using Windows kernel-mode anti-cheat — such as Vanguard, BattlEye, Ricochet, or EA Javelin — cannot run under Wine/Rosetta.)*
 2. Click **`+ Add Game...`** in BridgeBoost's sidebar to pick an installed Windows Steam game from the auto-scanned list (or switch to **Manual Entry**), click **Install Patch**, and select the new tool in Steam.

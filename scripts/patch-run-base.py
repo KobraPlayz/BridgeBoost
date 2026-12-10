@@ -84,6 +84,14 @@ def main() -> None:
         f'loader_root="$np_support/launchers/${{app_id}}-{launcher_suffix}"',
         "loader-root-isolation",
     )
+    launch_progress_log = '"$np_support/launchers/$app_id/bridgeplay-wine.log" "$$"'
+    if launch_progress_log in text:
+        text = replace_once(
+            text,
+            launch_progress_log,
+            f'"$np_support/launchers/${{app_id}}-{launcher_suffix}/bridgeplay-wine.log" "$$"',
+            "launch-progress-wine-log",
+        )
     text = replace_once(
         text,
         "<key>CFBundleIdentifier</key><string>com.notproton.launcher.$app_id</string>",

@@ -32,10 +32,10 @@
 > [!NOTE]
 > **What it cannot fix:** Like all Wine/Rosetta setups on macOS, BridgeBoost cannot run games requiring Windows kernel-mode anti-cheat (Vanguard, BattlEye, Ricochet, EA Javelin), and it is **not** a blanket fix for all Denuvo Anti-Tamper DRM — games that execute unemulated Rosetta 2 CPU instructions still won't boot. Check **[COMPATIBILITY.md](COMPATIBILITY.md)** before testing.
 
-### Current Status (`v1.0.0-beta.4`)
+### Current Status (`v1.0.0-beta.5`)
 
-- **Verified:** **THE FINALS** *(Practice Range on Apple M2 Max, macOS 27.2, Bridgeplay `WineCX 11.17` + GPTK 4.0 beta 3 D3DMetal — **90–120 FPS on Medium**, **~60 FPS on High**).*
-- **Experimental:** Live online matches for THE FINALS, M1/M3/M4/M5 chips, and custom Windows Steam games via **`+ Add Game...`** — see **[COMPATIBILITY.md](COMPATIBILITY.md)** for the tested games list.
+- **Verified:** **THE FINALS** *(Practice Range & Live Multiplayer on Apple M2 Max, macOS 27.2, Bridgeplay `WineCX 11.17` + GPTK 4.0 beta 3 D3DMetal — **90–120 FPS on Medium**, **~60 FPS on High**).*
+- **Experimental:** M1/M3/M4/M5 chips and custom Windows Steam games via **`+ Add Game...`** — see **[COMPATIBILITY.md](COMPATIBILITY.md)** for the tested games list.
 - **AI-Assisted Development:** Built with AI coding assistance and tested hands-on on real Apple Silicon hardware (M2 Max, macOS 27.2). Contributions, code audits, and bug reports are welcome.
 
 ---
@@ -54,7 +54,7 @@
 ## Quick Start
 
 1. **Install [Bridgeplay](https://bridgeplay.dev)** ([GitHub](https://github.com/raymondchins/Bridgeplay)) and make sure its `crossover-winecx-11.17` runner is installed.
-2. **Download BridgeBoost:** grab **`BridgeBoost-v1.0.0-beta.4-macOS.zip`** from **[Releases](https://github.com/KobraPlayz/BridgeBoost/releases)**, unzip it, and move `BridgeBoost.app` to `/Applications`.
+2. **Download BridgeBoost:** grab **`BridgeBoost-v1.0.0-beta.5-macOS.zip`** from **[Releases](https://github.com/KobraPlayz/BridgeBoost/releases)**, unzip it, and move `BridgeBoost.app` to `/Applications`.
 3. **Clear quarantine once** *(releases are ad-hoc signed without a paid Apple Developer ID)*:
    ```zsh
    xattr -cr /Applications/BridgeBoost.app
@@ -98,6 +98,8 @@ Check **[COMPATIBILITY.md](COMPATIBILITY.md)** first for confirmed games and com
 
 <details>
 <summary><strong>Key Technical Fixes Included</strong></summary>
+
+- **macOS pthread TSD preservation across Wine signal exits (`bridgeboost-regions.dylib`)**: Interposes `_thread_set_tsd_base` (async-signal-safe) so WineCX 11.17 signal handlers keep `%gs` on macOS `pthread_tsd` (`%gs:0x18 == mach_thread_self`) instead of switching to the raw Windows TEB (`%gs:0x18 == 0`), eliminating Apple `Metal.framework` `MTLCompilerFSCache` `_os_unfair_lock_unowned_abort` (`EXCEPTION_ILLEGAL_INSTRUCTION`) crashes during multiplayer map loading and shader compilation.
 
 - **Windows-spec `NtProtectVirtualMemory` pointer probing (`bridgeboost-regions.dylib`)**: WineCX 11.17's Unix syscall handler dereferenced `BaseAddress`/`NumberOfBytesToProtect` without probing pointer validity, causing `Exception c0000005 in system thread` process kills on anti-cheat/runtime probes (e.g. `ntdll.so + 0x62288`). BridgeBoost's `wrap_protect` uses `mach_vm_read_overwrite` to return `STATUS_ACCESS_VIOLATION` (`0xC0000005`) cleanly instead.
 - **GPU-aware DXR defaults (`D3DM_SUPPORT_DXR=0` on M1/M2)**: Prevents D3DMetal ray-tracing PSO compile crashes (`PSOPrecompilePool`) on Apple7/Apple8 GPUs lacking hardware ray tracing, while allowing DXR on M3+ (`MTLDevice.supportsRaytracing`).

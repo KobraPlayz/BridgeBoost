@@ -20,7 +20,7 @@ Community-tracked compatibility status for games tested with **BridgeBoost** ([B
 
 | Game | Steam AppID | Status | Hardware & OS | Target Exe(s) | Notes |
 | --- | --- | --- | --- | --- | --- |
-| **THE FINALS** | `2073850` | **Verified** *(Practice Range)* / *Experimental (Live Matches)* | Apple M2 Max (32 GB), macOS 27.2 | `Discovery.exe`, `Discovery-d.exe`, `Discovery-e.exe` | **90–120 FPS** on Medium, **~60 FPS** on High. Built-in profile. Disable Steam Overlay, keep DXR Off on M1/M2, and run **Apply Safe Defaults**. |
+| **THE FINALS** | `2073850` | **Verified** *(Practice Range & Live Multiplayer)* | Apple M2 Max (32 GB), macOS 27.2 | `Discovery.exe`, `Discovery-d.exe`, `Discovery-e.exe` | **90–120 FPS** on Medium, **~60 FPS** on High. Built-in profile. Disable Steam Overlay, keep DXR Off on M1/M2, and run **Apply Safe Defaults**. |
 | **NBA 2K27** | `4356430` | **Blocked** (`rosetta-cpu`, `wine-seh`) | Apple M4 Pro (24 GB), macOS 27.2.1 | `NBA2K27.exe` | Reaches `SteamAPI_Init()`, then hits Apple Rosetta 2 `Segmentation.cpp: unsupported privilege level: 0` + off-stack SEH frame (`0xc0000005`) on both stock Bridgeplay and BridgeBoost ([Issue #1](../../issues/1)). |
 
 ---

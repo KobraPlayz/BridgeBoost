@@ -34,8 +34,8 @@
 
 ### Current Status (`v1.0.0-beta.6`)
 
-- **Verified:** **THE FINALS** *(Practice Range & Live Multiplayer on Apple M2 Max, macOS 27.2, Bridgeplay `WineCX 11.17` + GPTK 4.0 beta 3 D3DMetal — **90–120 FPS on Medium**, **~60 FPS on High**).*
-- **Experimental:** M1/M3/M4/M5 chips and custom Windows Steam games via **`+ Add Game...`** — see **[COMPATIBILITY.md](COMPATIBILITY.md)** for the tested games list.
+- **Verified:** **THE FINALS** *(Practice Range & Live Multiplayer on Apple M2 Max / macOS 27.2 — **90–120 FPS on Medium**, **~60 FPS on High**; community-verified on Apple M4 Pro 24 GB / macOS 27.3 — **~100 FPS @ 1440p**).*
+- **Experimental:** M1/M3/M5 chips and custom Windows Steam games via **`+ Add Game...`** — see **[COMPATIBILITY.md](COMPATIBILITY.md)** for the tested games list.
 - **AI-Assisted Development:** Built with AI coding assistance and tested hands-on on real Apple Silicon hardware (M2 Max, macOS 27.2). Contributions, code audits, and bug reports are welcome.
 
 ---

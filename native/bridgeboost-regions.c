@@ -235,6 +235,57 @@ static int arc_asprintf(char **out,const char *format,...)
 __attribute__((used,section("__DATA,__interpose")))
 static struct { const void *replacement,*original; } interpose_asprintf={arc_asprintf,asprintf};
 
+/* WineCX 11.17 signal exits (_int_handler, _segv_handler, _setup_raise_exception,
+ * _restore_context, _check_atl_thunk) call _thread_set_tsd_base(teb), switching
+ * %gs from macOS pthread TSD to the Windows TEB where +0x18 (SubSystemTib) is 0.
+ * Apple D3DMetal ID3D12Device COM calls run directly on Windows threads without
+ * entering __wine_unix_call_dispatcher, so Metal.framework's MTLCompilerFSCache
+ * os_unfair_lock reads %gs:0x18 == 0 and aborts with _os_unfair_lock_unowned_abort
+ * (EXCEPTION_ILLEGAL_INSTRUCTION) under concurrent shader compilation.
+ *
+ * WineCX 11.17 already executes Windows code with %gs == pthread_tsd after thread
+ * init and after every syscall/unix_call (with +0x30/+0x58/+0x60/+0x68 mirrored).
+ * Keep %gs on the thread's verified pthread_tsd (TEB+0x320) instead of TEB.
+ * Must remain 100% async-signal-safe (invoked from POSIX signal handlers). */
+extern void _thread_set_tsd_base(void *base);
+static int arc_tsd_guard_logged;
+
+static void arc_thread_set_tsd_base(void *base)
+{
+    if (base && opted_in() && (((uintptr_t)base & 7u) == 0))
+    {
+        uint64_t self_ptr = *(const uint64_t *)((const char *)base + 0x30);
+        if (self_ptr == (uint64_t)(uintptr_t)base)
+        {
+            uint64_t pthread_tsd = *(const uint64_t *)((const char *)base + 0x320);
+            if (pthread_tsd >= 0x10000u && ((pthread_tsd & 7u) == 0) && pthread_tsd != self_ptr)
+            {
+                char *tsd = (char *)(uintptr_t)pthread_tsd;
+                uint64_t mirrored_teb = *(const uint64_t *)(tsd + 0x30);
+                uint32_t mach_port = *(const uint32_t *)(tsd + 0x18);
+                if (mirrored_teb == self_ptr && mach_port != 0)
+                {
+                    uint64_t teb_tls = *(const uint64_t *)((const char *)base + 0x58);
+                    if (teb_tls && *(const uint64_t *)(tsd + 0x58) == 0)
+                        *(uint64_t *)(tsd + 0x58) = teb_tls;
+                    if (__atomic_exchange_n(&arc_tsd_guard_logged, 1, __ATOMIC_RELAXED) == 0)
+                    {
+                        static const char msg[] =
+                            "BridgeBoost: preserved macOS pthread TSD across Wine signal exit\n";
+                        ssize_t ignored = write(2, msg, sizeof(msg) - 1);
+                        (void)ignored;
+                    }
+                    _thread_set_tsd_base((void *)tsd);
+                    return;
+                }
+            }
+        }
+    }
+    _thread_set_tsd_base(base);
+}
+__attribute__((used,section("__DATA,__interpose")))
+static struct { const void *replacement,*original; } interpose_tsd_base={arc_thread_set_tsd_base,_thread_set_tsd_base};
+
 __attribute__((constructor)) static void initialize(void)
 {
     /* Wine rewrites argv during initialization; capture scope before that. */

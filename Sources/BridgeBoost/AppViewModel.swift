@@ -129,6 +129,25 @@ final class AppViewModel: ObservableObject {
             .components(separatedBy: CharacterSet(charactersIn: ",:\n"))
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+        if var preset = GameProfile.verifiedPreset(forAppID: cleanAppID) {
+            if !exes.isEmpty {
+                preset.executableNames = exes
+                preset.d3dmCacheExeNames = exes
+            }
+            if let installFolderName, !installFolderName.isEmpty {
+                preset.steamInstallFolderName = installFolderName
+            }
+            profiles.append(preset)
+            do {
+                try ProfileStore.saveCustom(profiles)
+                selectedProfileID = preset.id
+                banner = BannerMessage(kind: .info, text: "Added verified profile \"\(preset.title)\". Click Install Patch to register its Steam tool.")
+                refresh()
+            } catch {
+                banner = BannerMessage(kind: .error, text: "Failed to save profile: \(error.localizedDescription)")
+            }
+            return
+        }
         let newProfile = GameProfile.custom(
             title: title,
             appID: cleanAppID,

@@ -128,9 +128,9 @@ struct ContentView: View {
                                 vm.selectProfile(profile.id)
                             } label: {
                                 HStack(spacing: 8) {
-                                    Image(systemName: profile.isBuiltIn ? "checkmark.seal.fill" : "flask.fill")
+                                    Image(systemName: profile.isVerified ? "checkmark.seal.fill" : "flask.fill")
                                         .font(.caption)
-                                        .foregroundStyle(isSelected ? .white : BluePalette.primary)
+                                        .foregroundStyle(isSelected ? .white : (profile.isVerified ? BluePalette.primary : .orange))
                                     Text(profile.title)
                                         .font(.callout.weight(isSelected ? .semibold : .regular))
                                         .lineLimit(1)
@@ -160,9 +160,10 @@ struct ContentView: View {
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
                                     .background(
-                                        (isSelected ? Color.white.opacity(0.22) : BluePalette.primary.opacity(0.14)),
+                                        (isSelected ? Color.white.opacity(0.22) : (profile.isVerified ? BluePalette.primary.opacity(0.14) : Color.orange.opacity(0.16))),
                                         in: Capsule()
                                     )
+                                    .foregroundStyle(isSelected ? .white : (profile.isVerified ? BluePalette.primary : .orange))
                             }
                         }
                         .padding(.vertical, 3)
@@ -1137,10 +1138,33 @@ private struct AddGameSheet: View {
     private var filteredGames: [DiscoveredSteamGame] {
         let base = discoveredGames.filter { showNonWindowsGames || $0.isWindowsGame }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return base }
-        return base.filter {
+        let matched = query.isEmpty ? base : base.filter {
             $0.title.localizedCaseInsensitiveContains(query) || $0.appID.contains(query)
         }
+        return sortGamesForDisplay(matched)
+    }
+
+    private func sortGamesForDisplay(_ games: [DiscoveredSteamGame]) -> [DiscoveredSteamGame] {
+        games.sorted { a, b in
+            let aVerified = GameProfile.verifiedPreset(forAppID: a.appID) != nil
+            let bVerified = GameProfile.verifiedPreset(forAppID: b.appID) != nil
+            if aVerified != bVerified { return aVerified }
+
+            let aAdded = existingAppIDs.contains(a.appID)
+            let bAdded = existingAppIDs.contains(b.appID)
+            if aVerified && aAdded != bAdded { return !aAdded }
+
+            if a.isWindowsGame != b.isWindowsGame { return a.isWindowsGame }
+            return a.title.localizedCaseInsensitiveCompare(b.title) == .orderedAscending
+        }
+    }
+
+    private func preferredExecutables(for game: DiscoveredSteamGame) -> [String] {
+        if let preset = GameProfile.verifiedPreset(forAppID: game.appID),
+           !preset.executableNames.isEmpty {
+            return preset.executableNames
+        }
+        return game.detectedExecutables
     }
 
     private var selectedGame: DiscoveredSteamGame? {
@@ -1296,10 +1320,11 @@ private struct AddGameSheet: View {
                         ForEach(filteredGames) { game in
                             let alreadyAdded = existingAppIDs.contains(game.appID)
                             let isSelected = selectedAppID == game.appID
+                            let isVerified = GameProfile.verifiedPreset(forAppID: game.appID) != nil
                             Button {
                                 guard !alreadyAdded else { return }
                                 selectedAppID = game.appID
-                                scannedExecutablesText = game.detectedExecutables.joined(separator: ", ")
+                                scannedExecutablesText = preferredExecutables(for: game).joined(separator: ", ")
                             } label: {
                                 HStack(spacing: 10) {
                                     VStack(alignment: .leading, spacing: 2) {
@@ -1312,13 +1337,41 @@ private struct AddGameSheet: View {
                                                 .foregroundStyle(isSelected ? .white.opacity(0.85) : .secondary)
                                         }
                                         Text(game.isWindowsGame
-                                             ? "Exes: \(game.detectedExecutables.joined(separator: ", "))"
+                                             ? "Exes: \(preferredExecutables(for: game).joined(separator: ", "))"
                                              : "No .exe files detected (likely native macOS)")
                                             .font(.caption)
                                             .foregroundStyle(isSelected ? .white.opacity(0.88) : .secondary)
                                             .lineLimit(1)
                                     }
                                     Spacer()
+                                    if isVerified {
+                                        Label("Verified", systemImage: "checkmark.seal.fill")
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 2)
+                                            .background(
+                                                (isSelected ? Color.white.opacity(0.22) : BluePalette.primary.opacity(0.16)),
+                                                in: Capsule()
+                                            )
+                                            .foregroundStyle(isSelected ? .white : BluePalette.primary)
+                                    } else if game.isWindowsGame {
+                                        Text("Experimental")
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 2)
+                                            .background(
+                                                (isSelected ? Color.white.opacity(0.22) : Color.orange.opacity(0.16)),
+                                                in: Capsule()
+                                            )
+                                            .foregroundStyle(isSelected ? .white : .orange)
+                                    } else {
+                                        Text("macOS")
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 2)
+                                            .background(.secondary.opacity(0.16), in: Capsule())
+                                            .foregroundStyle(isSelected ? .white.opacity(0.88) : .secondary)
+                                    }
                                     if alreadyAdded {
                                         Text("Added")
                                             .font(.caption2.weight(.semibold))
@@ -1393,9 +1446,9 @@ private struct AddGameSheet: View {
                     self.scannedExecutablesText = ""
                 }
                 if self.selectedAppID == nil,
-                   let firstAvailable = found.first(where: { $0.isWindowsGame && !existingAppIDs.contains($0.appID) }) {
+                   let firstAvailable = self.sortGamesForDisplay(found).first(where: { $0.isWindowsGame && !existingAppIDs.contains($0.appID) }) {
                     self.selectedAppID = firstAvailable.appID
-                    self.scannedExecutablesText = firstAvailable.detectedExecutables.joined(separator: ", ")
+                    self.scannedExecutablesText = self.preferredExecutables(for: firstAvailable).joined(separator: ", ")
                 }
             }
         }

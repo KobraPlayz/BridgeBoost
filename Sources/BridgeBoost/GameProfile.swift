@@ -126,6 +126,39 @@ struct GameProfile: Identifiable, Hashable, Codable, Sendable {
         usesDiscoveryINI: true
     )
 
+    static let streetFighter6Demo = GameProfile(
+        id: "verified-street-fighter-6-demo",
+        appID: "2154900",
+        title: "Street Fighter™ 6 Demo",
+        subtitle: "Capcom RE Engine • DX12 + GStreamer ASF/WMV",
+        isBuiltIn: false,
+        statusBadge: "Verified",
+        toolID: "bridgeboost-street-fighter-6-demo-2154900-winecx-11.17",
+        toolDisplayName: "Street Fighter™ 6 Demo - BridgeBoost",
+        launcherSuffix: "bridgeboost-street-fighter-6-demo-2154900",
+        bridgeplayBuildID: "winecx-11.17",
+        isolatedRootRelPath: "BridgeBoost/Games/street-fighter-6-demo-2154900",
+        isolatedRuntimeFolderName: "Runtime-WineCX-11.17",
+        steamDataFolderName: "SteamData",
+        executableNames: ["StreetFighter6.exe"],
+        d3dmCacheExeNames: ["StreetFighter6.exe"],
+        steamInstallFolderName: "Street Fighter 6 Demo",
+        enableSkinCurveByDefault: false,
+        defaultLaunchArgs: [],
+        usesDiscoveryINI: false
+    )
+
+    static let verifiedPresets: [GameProfile] = [.theFinals, .streetFighter6Demo]
+
+    static func verifiedPreset(forAppID appID: String) -> GameProfile? {
+        let clean = appID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return verifiedPresets.first { $0.appID == clean }
+    }
+
+    var isVerified: Bool {
+        isBuiltIn || statusBadge == "Verified" || Self.verifiedPreset(forAppID: appID) != nil
+    }
+
     static func custom(
         title: String,
         appID: String,
@@ -266,7 +299,7 @@ struct GameProfile: Identifiable, Hashable, Codable, Sendable {
     }
 
     var sidebarBadge: String {
-        isBuiltIn ? statusBadge : "Custom"
+        isVerified ? "Verified" : "Experimental"
     }
 
     func resolveSteamInstallURL() -> URL? {
@@ -298,8 +331,14 @@ enum ProfileStore {
                 for item in rawArray {
                     if JSONSerialization.isValidJSONObject(item),
                        let itemData = try? JSONSerialization.data(withJSONObject: item),
-                       let profile = try? decoder.decode(GameProfile.self, from: itemData) {
+                       var profile = try? decoder.decode(GameProfile.self, from: itemData) {
                         if !profile.isBuiltIn {
+                            if let preset = GameProfile.verifiedPreset(forAppID: profile.appID) {
+                                profile.statusBadge = "Verified"
+                                if profile.subtitle.hasPrefix("Custom BridgeBoost Profile") {
+                                    profile.subtitle = preset.subtitle
+                                }
+                            }
                             custom.append(profile)
                         }
                     } else {

@@ -139,6 +139,19 @@ actor PatchEngine {
         try await runProcess("/bin/chmod", ["755", skinDylibDst.path], log: log)
         try await runProcess("/bin/chmod", ["644", skinEnvDst.path], log: log)
 
+        let gstasfSrc = payload.appendingPathComponent("libgstasf.dylib")
+        var gstasfDstToVerify: String?
+        if fm.fileExists(atPath: gstasfSrc.path) {
+            let gstasfDst = stagedCrossOver.appendingPathComponent("lib/libgstasf.dylib")
+            if fm.fileExists(atPath: gstasfDst.path) {
+                try fm.removeItem(at: gstasfDst)
+            }
+            try copyChecked(from: gstasfSrc, to: gstasfDst)
+            try await runProcess("/bin/chmod", ["755", gstasfDst.path], log: log)
+            gstasfDstToVerify = gstasfDst.path
+            log("Installed GStreamer ASF/WMV demuxer (libgstasf.dylib) for WMV/ASF video playback.")
+        }
+
         log("Generating process-scoped TLS sibling (ntdll-arc.dll)...")
         try Self.createPatchedNtdllArc(crossOverRoot: stagedCrossOver)
         try await runProcess("/bin/chmod", ["755", wineWin.appendingPathComponent("ntdll-arc.dll").path], log: log)
@@ -160,7 +173,11 @@ actor PatchEngine {
         _ = await exitStatus("/usr/bin/xattr", ["-dr", "com.apple.quarantine", stageDir.path])
 
         // Verify code signatures cleanly (libRuntimeRosettax87 must stay unsigned).
-        for signedPath in [stagedWine.path, wineNtOrig.path, runtimeLoaderDst.path, regionsDst.path, skinDylibDst.path] {
+        var signedPaths = [stagedWine.path, wineNtOrig.path, runtimeLoaderDst.path, regionsDst.path, skinDylibDst.path]
+        if let gstasfDstToVerify {
+            signedPaths.append(gstasfDstToVerify)
+        }
+        for signedPath in signedPaths {
             try await runProcess("/usr/bin/codesign", ["--verify", signedPath], log: log)
         }
 

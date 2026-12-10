@@ -109,6 +109,7 @@ Looking for games to test? Check **[TESTING.md](TESTING.md)** for high-priority 
 - **Warm-start isolation (`BRIDGEPLAY_FULL_LAUNCH=1`)**: Prevents reusing a leftover `iscriptevaluator.exe` `wineserver`.
 - **Dynamic `BRIDGE_OPTIN_EXES` opt-in**: Both `wine-entry.c` and `bridgeboost-regions.c` read `BRIDGE_OPTIN_EXES` so custom game profiles work without recompiling native code.
 - **Automatic Steam Library & `.exe` Scanner**: Scans all Steam libraries (`libraryfolders.vdf` + `appmanifest_*.acf`), separates Windows `.exe` depots from Mac-only titles, filters out installers/crash reporters/helpers, and auto-fills Name, AppID, and target executables (with Manual Entry fallback).
+- **GStreamer ASF/WMV demuxer (`libgstasf.dylib`, LGPL-2.1+)**: Bundles `gst-plugins-ugly`'s `asfdemux` plugin linked against Bridgeplay's GStreamer `1.26` libraries (which ship `avdec_wmv3`/`avdec_wmav2`/`avdec_wmapro` decoders but omitted `libgstasf.dylib`), fixing `video/x-ms-asf` cutscene playback crashes in RE Engine and Media Foundation games.
 - **8BitDo Ultimate 2 Wireless (Bluetooth) SDL2 mapping**: Appends the verified macOS `SDL_GAMECONTROLLERCONFIG` mapping for `2dc8:6012` to every game profile's launch environment alongside Bridgeplay's controller database so sticks, triggers, buttons, and glyphs work out of the box.
 - **UE hang shader-cache auto-recovery**: Automatically detects `Hang detected` in Unreal `CrashContext.runtime-xml` logs and clears the D3DMetal shader cache once on the next launch (leaving normal warm caches intact).
 - **In-app GitHub updater**: Supports switching between **Release (Stable)** and **Beta (Pre-releases)** update channels, verifying SHA-256 release checksums, bundle signatures, and unsigned Rosetta payloads before restarting.
@@ -132,7 +133,8 @@ Looking for games to test? Check **[TESTING.md](TESTING.md)** for high-priority 
 
 ## Credits & Licenses
 
-- **[Bridgeplay](https://bridgeplay.dev)** ([`raymondchins/Bridgeplay`](https://github.com/raymondchins/Bridgeplay)) (`NotProton` / `winecx-gptk`) & **Wine** (`LICENSES/COPYING.LIB`, `LICENSES/MODIFIED-SOURCE-NOTICES.txt`).
+- **[Bridgeplay](https://bridgeplay.dev)** ([`raymondchins/Bridgeplay`](https://github.com/raymondchins/Bridgeplay)) (`NotProton` / `winecx-gptk`) & **Wine** (`LICENSES/COPYING.LIB`, `LICENSES/MODIFIED-SOURCE-NOTICES.txt`; see [`UPSTREAM_PR_IDEAS.md`](UPSTREAM_PR_IDEAS.md) for fixes to contribute upstream).
+- **GStreamer `gst-plugins-ugly` (`libgstasf.dylib`)** — LGPL-2.1+ (`LICENSES/GStreamer-LGPL-2.1.txt`).
 - **[zzoko/the-finals-macos-compatibility](https://github.com/zzoko/the-finals-macos-compatibility)** — Rosetta syscall dispatch, `ARC_VM_SEARCH` host-region search, TLS sibling concept, S12 skin-curve structural shader patch, and preflight suite.
 - **Lifeisawful** — Upstream MIT `rosetta_loader` / `nt_lab` foundation (`LICENSES/CPU-COMPAT-MIT-LICENSE.txt`).
 - BridgeBoost's own SwiftUI app, scripts, and C additions are MIT-licensed; see [`LICENSE`](LICENSE).

@@ -5,15 +5,18 @@ setopt ERR_EXIT NO_UNSET PIPE_FAIL
 readonly REPO_DIR="${0:A:h}"
 upstream_dir=''
 cpu_out=''
+gstasf_path=''
 install_apps=0
 app_version='1.0.0-beta.7'
 build_number='7'
 
 usage() {
-  print -r -- "Usage: ./build-app.zsh --upstream-dir PATH [--cpu-out PATH] [--version VER] [--build-number N] [--install]
+  print -r -- "Usage: ./build-app.zsh --upstream-dir PATH [--cpu-out PATH] [--gstasf PATH] [--version VER] [--build-number N] [--install]
   --upstream-dir PATH  Path to extracted zzoko release folder containing Support/
   --cpu-out PATH       Directory containing built runtime_loader & libRuntimeRosettax87
                        (if omitted, builds them from Support/source/compatibility/syscall-dispatch)
+  --gstasf PATH        Optional path to built x86_64 libgstasf.dylib
+                       (defaults to ../build/libgstasf.dylib if present)
   --version VER        CFBundleShortVersionString (default: 1.0.0-beta.7)
   --build-number N     CFBundleVersion (default: 7)
   --install            Copy built BridgeBoost.app into /Applications (or ~/Applications)"
@@ -27,6 +30,9 @@ while (( $# )); do
     --cpu-out)
       (( $# >= 2 )) && [[ -n $2 ]] || { print -u2 -r -- 'Missing value for --cpu-out'; exit 1; }
       cpu_out=${2:a}; shift 2 ;;
+    --gstasf)
+      (( $# >= 2 )) && [[ -n $2 ]] || { print -u2 -r -- 'Missing value for --gstasf'; exit 1; }
+      gstasf_path=${2:a}; shift 2 ;;
     --version)
       (( $# >= 2 )) && [[ -n $2 ]] || { print -u2 -r -- 'Missing value for --version'; exit 1; }
       app_version=$2; shift 2 ;;
@@ -143,6 +149,12 @@ PLIST
 /bin/cp -p -- "$cpu_out/runtime_loader" "$stage_payload/runtime_loader"
 /bin/cp -p -- "$cpu_out/libRuntimeRosettax87" "$stage_payload/libRuntimeRosettax87"
 /bin/cp -p -- "$stage/bridgeboost-regions.dylib" "$stage_payload/bridgeboost-regions.dylib"
+if [[ -z $gstasf_path && -f "${REPO_DIR}/../build/libgstasf.dylib" ]]; then
+  gstasf_path="${REPO_DIR}/../build/libgstasf.dylib"
+fi
+if [[ -n $gstasf_path && -f $gstasf_path ]]; then
+  /bin/cp -p -- "$gstasf_path" "$stage_payload/libgstasf.dylib"
+fi
 /bin/cp -p -- "$UPSTREAM_SUPPORT/skin-curve/finals-skin-curve.dylib" "$stage_payload/finals-skin-curve/finals-skin-curve.dylib"
 /bin/cp -p -- "$UPSTREAM_SUPPORT/skin-curve/env.zsh" "$stage_payload/finals-skin-curve/env.zsh"
 /bin/cp -p -- "$REPO_DIR/native/wine-entitlements.plist" "$stage_payload/wine-entitlements.plist"
@@ -157,6 +169,9 @@ PLIST
 
 # CRITICAL: keep libRuntimeRosettax87 unsigned (0644 data payload until installed with 0755).
 /bin/chmod 755 "$stage_payload/wine" "$stage_payload/runtime_loader" "$stage_payload/bridgeboost-regions.dylib" "$stage_payload/finals-skin-curve/finals-skin-curve.dylib" "$stage_payload/preflight/hostcheck" "$stage_payload/preflight/bounded-run"
+if [[ -f "$stage_payload/libgstasf.dylib" ]]; then
+  /bin/chmod 755 "$stage_payload/libgstasf.dylib"
+fi
 /bin/chmod 644 "$stage_payload/libRuntimeRosettax87" "$stage_payload/finals-skin-curve/env.zsh" "$stage_payload/wine-entitlements.plist" "$stage_payload/preflight/"*.exe "$stage_payload/licenses/"*
 
 print -r -- '6/6 Code-signing BridgeBoost.app (without --deep so libRuntimeRosettax87 remains unsigned)...'

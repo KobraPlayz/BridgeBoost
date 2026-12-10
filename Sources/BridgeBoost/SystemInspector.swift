@@ -317,6 +317,13 @@ enum SystemInspector {
                     return .updateAvailable
                 }
             }
+            let gstasfSrc = payloadURL.appendingPathComponent("libgstasf.dylib")
+            if let expected = sha256Hex(url: gstasfSrc) {
+                let gstasfDst = profile.isolatedCrossOverURL.appendingPathComponent("lib/libgstasf.dylib")
+                if sha256Hex(url: gstasfDst) != expected {
+                    return .updateAvailable
+                }
+            }
         }
         return .upToDate
     }

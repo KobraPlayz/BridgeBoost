@@ -1292,8 +1292,8 @@ actor PatchEngine {
                 process.standardError = pipe
                 do {
                     try process.run()
-                    process.waitUntilExit()
                     let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    process.waitUntilExit()
                     continuation.resume(returning: String(data: data, encoding: .utf8) ?? "")
                 } catch {
                     continuation.resume(throwing: error)

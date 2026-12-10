@@ -421,8 +421,8 @@ actor AppUpdater {
                 proc.standardError = pipe
                 do {
                     try proc.run()
-                    proc.waitUntilExit()
                     let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                    proc.waitUntilExit()
                     continuation.resume(returning: (proc.terminationStatus, out.trimmingCharacters(in: .whitespacesAndNewlines)))
                 } catch {
                     continuation.resume(returning: (-1, error.localizedDescription))

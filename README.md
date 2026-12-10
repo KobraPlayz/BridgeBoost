@@ -4,7 +4,7 @@
 
 # BridgeBoost
 
-**Bring [zzoko's](https://github.com/zzoko/the-finals-macos-compatibility) Rosetta + Wine compatibility patches to free [Bridgeplay](https://bridgeplay.dev) and native macOS Steam — no paid CrossOver license required.**
+**Play demanding Windows Steam games like THE FINALS on Apple Silicon for free — fixes startup crashes, Rosetta/Wine bottlenecks, and GPU hangs on top of [Bridgeplay](https://bridgeplay.dev) and native macOS Steam (no paid CrossOver needed).**
 
 [![Release](https://img.shields.io/github/v/release/KobraPlayz/BridgeBoost?include_prereleases&label=release&color=2563eb)](https://github.com/KobraPlayz/BridgeBoost/releases)
 [![Platform](https://img.shields.io/badge/Apple_Silicon-macOS_27.2%2B-0f172a?logo=apple&logoColor=white)](#requirements)
@@ -19,6 +19,18 @@
 
 > [!IMPORTANT]
 > **Hard Guarantee:** BridgeBoost **never modifies game binaries**, **never alters or bypasses anti-cheat**, **never touches your stock [Bridgeplay](https://bridgeplay.dev) installation**, and **bundles zero Apple GPTK, Bridgeplay, or game files**.
+
+## What BridgeBoost Does
+
+**[Bridgeplay](https://bridgeplay.dev)** lets native macOS Steam run Windows games using Wine and Apple's D3DMetal, but modern DX12 / Unreal Engine 5 titles (like **THE FINALS**) still crash on startup or stall under stock Wine + Rosetta 2. BridgeBoost packages **[zzoko's](https://github.com/zzoko/the-finals-macos-compatibility)** Rosetta/Wine compatibility stack and custom WineCX 11.17 fixes into a 1-click macOS companion app:
+
+- **Fixes startup & memory-protection crashes:** Stops WineCX 11.17 from killing games when user-mode anti-cheat or runtime checks probe protected memory (the crash that prevents games like THE FINALS from even reaching the menu on stock Bridgeplay).
+- **Cuts Rosetta 2 CPU & syscall overhead:** Adds fast Wine syscall dispatch, JIT/unpacked code-region handling, and Wine TLS fixes so heavy games boot cleanly and stay smooth without needing a paid CrossOver license.
+- **Prevents M1/M2 GPU & shader hangs:** Automatically disables unsupported ray-tracing shaders on M1/M2 GPUs (leaving DXR available on M3+), isolates stale Steam `wineserver` sessions, and auto-recovers corrupted Unreal shader caches.
+- **1-click setup, controller fixes & crash logs:** Auto-scans your installed Windows Steam games, keeps each game isolated from stock Bridgeplay, adds verified macOS controller mappings (e.g. 8BitDo Ultimate 2 Wireless), and exports privacy-scrubbed Debug Bundles when troubleshooting new games.
+
+> [!NOTE]
+> **What it cannot fix:** Like all Wine/Rosetta setups on macOS, BridgeBoost cannot run games requiring Windows kernel-mode anti-cheat (Vanguard, BattlEye, Ricochet, EA Javelin), and it is **not** a blanket fix for all Denuvo Anti-Tamper DRM — games that execute unemulated Rosetta 2 CPU instructions still won't boot. Check **[COMPATIBILITY.md](COMPATIBILITY.md)** before testing.
 
 ### Current Status (`v1.0.0-beta.4`)
 

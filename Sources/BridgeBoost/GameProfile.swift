@@ -30,7 +30,7 @@ struct GameProfile: Identifiable, Hashable, Codable, Sendable {
         isBuiltIn: true,
         statusBadge: "Verified",
         toolID: "notproton-finals-bridgeplay-winecx-11.17",
-        toolDisplayName: "THE FINALS - Bridgeplay Patched",
+        toolDisplayName: "THE FINALS - BridgeBoost",
         launcherSuffix: "finals-bridgeplay-patched",
         bridgeplayBuildID: "winecx-11.17",
         isolatedRootRelPath: "THE FINALS Compatibility",

@@ -52,7 +52,7 @@
    - Click **Enable** next to **Dev Mode** if disabled *(required on macOS 27.2+ for the Rosetta syscall patch)*.
    - Select a game (or click **`+ Add Game...`** to auto-scan your installed Windows Steam games) and click **Install Patch**. *(BridgeBoost automatically strips quarantine flags from the installed runtime and Steam tool.)*
    - *(THE FINALS tip)* Disable **Enable the Steam Overlay while in-game** in Steam Properties for THE FINALS, and click **Apply Safe Defaults** in **Configuration** to disable NVIDIA Reflex / AntiLag2 / Dynamic RTXGI on M1/M2.
-5. **Restart Steam**, right-click your game → **Properties → Compatibility** → select your patched tool (e.g., `THE FINALS - Bridgeplay Patched`) → hit **Play**.
+5. **Restart Steam**, right-click your game → **Properties → Compatibility** → select your patched tool (e.g., `THE FINALS - BridgeBoost`) → hit **Play**.
 
 > [!TIP]
 > **In-App Updates:** Open **Configuration → App Updates** inside BridgeBoost to check for and install new releases directly — with a toggle between **Release (Stable)** and **Beta (Pre-releases)** channels.

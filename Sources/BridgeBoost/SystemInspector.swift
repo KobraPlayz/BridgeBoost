@@ -212,6 +212,12 @@ enum SystemInspector {
             return hasLegacyLayout ? .updateAvailable : .incomplete("Missing bridgeboost-run or bridgeboost-regions.dylib")
         }
 
+        let vdfURL = profile.installedToolDirURL.appendingPathComponent("compatibilitytool.vdf")
+        if let vdfText = try? String(contentsOf: vdfURL, encoding: .utf8),
+           !vdfText.contains("\"display_name\" \"\(profile.toolDisplayName)\"") {
+            return .updateAvailable
+        }
+
         if let payloadURL {
             if let a = sha256Hex(url: payloadURL.appendingPathComponent("bridgeboost-regions.dylib")),
                let b = sha256Hex(url: profile.installedRegionsDylibURL),

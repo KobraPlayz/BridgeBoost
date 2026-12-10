@@ -25,7 +25,7 @@ final class AppViewModel: ObservableObject {
     @Published var showAddGameSheet = false
     @Published var confirmClearCache = false
     @Published var confirmUninstall = false
-    @Published var confirmDeleteProfile = false
+    @Published var pendingDeleteProfile: GameProfile?
     @Published var updateChannel: UpdateChannel
     @Published var updateState: UpdateCheckResult = .idle
     @Published var confirmInstallAppUpdate = false
@@ -66,6 +66,10 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    func canRemoveProfile(_ profile: GameProfile) -> Bool {
+        profiles.count > 1
+    }
+
     func selectProfile(_ id: String) {
         guard id != selectedProfileID else { return }
         selectedProfileID = id
@@ -94,6 +98,14 @@ final class AppViewModel: ObservableObject {
 
     func addCustomProfile(title: String, appID: String, executablesText: String, installFolderName: String? = nil) {
         let cleanAppID = appID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanAppID == GameProfile.theFinals.appID && !profiles.contains(where: { $0.id == GameProfile.theFinals.id }) {
+            ProfileStore.isBuiltInFinalsHidden = false
+            profiles.insert(GameProfile.theFinals, at: 0)
+            selectedProfileID = GameProfile.theFinals.id
+            banner = BannerMessage(kind: .info, text: "Restored verified profile \"THE FINALS\".")
+            refresh()
+            return
+        }
         if let existing = profiles.first(where: { $0.appID == cleanAppID }) {
             selectedProfileID = existing.id
             banner = BannerMessage(kind: .info, text: "\"\(existing.title)\" (AppID \(cleanAppID)) is already in BridgeBoost.")
@@ -122,28 +134,46 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    func removeSelectedCustomProfile() {
-        let target = selectedProfile
-        guard !target.isBuiltIn else { return }
-        if snapshot.installState != .notInstalled {
+    func requestRemoveProfile(_ profile: GameProfile) {
+        guard canRemoveProfile(profile), !isBusy else { return }
+        if profile.id == selectedProfileID && snapshot.gameRunning { return }
+        pendingDeleteProfile = profile
+    }
+
+    func removeProfile(_ target: GameProfile) {
+        guard canRemoveProfile(target) else { return }
+        pendingDeleteProfile = nil
+        let fm = FileManager.default
+        let hasInstalledFiles = fm.fileExists(atPath: target.installedToolDirURL.path)
+            || fm.fileExists(atPath: target.isolatedRuntimeDirURL.path)
+        if hasInstalledFiles {
             runTask(title: "Removing \(target.title) Tool & Profile") { [engine] logger in
                 try await engine.uninstallPatch(profile: target, log: logger)
             } successMessage: { [weak self] in
                 Task { @MainActor in
-                    self?.deleteProfileRecord(target.id)
+                    self?.deleteProfileRecord(target)
                 }
-                return "Removed \(target.title) tool and custom profile."
+                return "Removed \(target.title) tool and profile from sidebar."
             }
         } else {
-            deleteProfileRecord(target.id)
-            banner = BannerMessage(kind: .info, text: "Removed custom profile \"\(target.title)\".")
+            deleteProfileRecord(target)
+            banner = BannerMessage(kind: .info, text: "Removed \"\(target.title)\" from sidebar.")
         }
     }
 
-    private func deleteProfileRecord(_ id: String) {
-        profiles.removeAll { $0.id == id }
+    private func deleteProfileRecord(_ target: GameProfile) {
+        if target.isBuiltIn {
+            ProfileStore.isBuiltInFinalsHidden = true
+        }
+        profiles.removeAll { $0.id == target.id }
+        if profiles.isEmpty {
+            ProfileStore.isBuiltInFinalsHidden = false
+            profiles = [GameProfile.theFinals]
+        }
         try? ProfileStore.saveCustom(profiles)
-        selectedProfileID = profiles[0].id
+        if !profiles.contains(where: { $0.id == selectedProfileID }) {
+            selectedProfileID = profiles[0].id
+        }
         refresh()
     }
 

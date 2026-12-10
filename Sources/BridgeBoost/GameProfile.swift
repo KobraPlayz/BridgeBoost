@@ -182,26 +182,39 @@ struct GameProfile: Identifiable, Hashable, Codable, Sendable {
         executableNames.joined(separator: ":")
     }
 
+    var sidebarBadge: String {
+        isBuiltIn ? statusBadge : "Custom"
+    }
+
     func resolveSteamInstallURL() -> URL? {
         SteamLibraryScanner.resolveInstallURL(appID: appID, fallbackFolderName: steamInstallFolderName)
     }
 }
 
 enum ProfileStore {
+    private static let hideBuiltInFinalsKey = "bridgeboost.hideBuiltInTheFinals"
+
     private static var storeURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/BridgeBoost/profiles.json")
     }
 
+    static var isBuiltInFinalsHidden: Bool {
+        get { UserDefaults.standard.bool(forKey: hideBuiltInFinalsKey) }
+        set { UserDefaults.standard.set(newValue, forKey: hideBuiltInFinalsKey) }
+    }
+
     static func loadAll() -> [GameProfile] {
-        var result = [GameProfile.theFinals]
-        guard let data = try? Data(contentsOf: storeURL),
-              let custom = try? JSONDecoder().decode([GameProfile].self, from: data) else {
-            return result
+        var custom: [GameProfile] = []
+        if let data = try? Data(contentsOf: storeURL),
+           let decoded = try? JSONDecoder().decode([GameProfile].self, from: data) {
+            custom = decoded.filter { !$0.isBuiltIn }
         }
-        for profile in custom where !profile.isBuiltIn {
-            result.append(profile)
+        var result: [GameProfile] = []
+        if !isBuiltInFinalsHidden || custom.isEmpty {
+            result.append(GameProfile.theFinals)
         }
+        result.append(contentsOf: custom)
         return result
     }
 

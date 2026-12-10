@@ -27,6 +27,7 @@ private enum BluePalette {
 struct ContentView: View {
     @ObservedObject var vm: AppViewModel
     @State private var selectedTab: WorkspaceTab = .overview
+    @State private var hoveredProfileID: String?
 
     var body: some View {
         NavigationSplitView {
@@ -60,13 +61,24 @@ struct ContentView: View {
         } message: {
             Text("Removes the isolated patched runtime and \"\(vm.selectedProfile.toolDisplayName)\" Steam tool. Stock Bridgeplay, Steam game files, and saves stay untouched.")
         }
-        .alert("Remove Custom Game Profile?", isPresented: $vm.confirmDeleteProfile) {
+        .alert(
+            "Remove \(vm.pendingDeleteProfile?.title ?? "Game")?",
+            isPresented: Binding(
+                get: { vm.pendingDeleteProfile != nil },
+                set: { if !$0 { vm.pendingDeleteProfile = nil } }
+            ),
+            presenting: vm.pendingDeleteProfile
+        ) { profile in
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) {
-                vm.removeSelectedCustomProfile()
+                vm.removeProfile(profile)
             }
-        } message: {
-            Text("Removes \"\(vm.selectedProfile.title)\" from BridgeBoost and uninstalls its custom Steam tool if installed.")
+        } message: { profile in
+            if profile.isBuiltIn {
+                Text("Removes \"\(profile.title)\" from the sidebar and uninstalls its patched Steam tool if installed. You can restore it anytime via Add Game...")
+            } else {
+                Text("Removes \"\(profile.title)\" from BridgeBoost and uninstalls its custom Steam tool if installed. Your Steam game files and saves stay untouched.")
+            }
         }
         .alert("Update BridgeBoost?", isPresented: $vm.confirmInstallAppUpdate) {
             Button("Cancel", role: .cancel) {}
@@ -106,39 +118,77 @@ struct ContentView: View {
             List {
                 Section("Games") {
                     ForEach(vm.profiles) { profile in
-                        Button {
-                            vm.selectProfile(profile.id)
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: profile.isBuiltIn ? "checkmark.seal.fill" : "flask.fill")
-                                    .font(.caption)
-                                    .foregroundStyle(profile.id == vm.selectedProfileID ? .white : BluePalette.primary)
-                                Text(profile.title)
-                                    .font(.callout.weight(profile.id == vm.selectedProfileID ? .semibold : .regular))
-                                    .lineLimit(1)
-                                Spacer()
-                                Text(profile.statusBadge)
+                        let isSelected = profile.id == vm.selectedProfileID
+                        let isHovered = hoveredProfileID == profile.id
+                        let canRemove = vm.canRemoveProfile(profile)
+                        let showRemoveButton = canRemove && (isHovered || isSelected)
+
+                        HStack(spacing: 6) {
+                            Button {
+                                vm.selectProfile(profile.id)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: profile.isBuiltIn ? "checkmark.seal.fill" : "flask.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(isSelected ? .white : BluePalette.primary)
+                                    Text(profile.title)
+                                        .font(.callout.weight(isSelected ? .semibold : .regular))
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                    Spacer(minLength: 2)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            if showRemoveButton {
+                                Button {
+                                    vm.requestRemoveProfile(profile)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(vm.isBusy || (isSelected && vm.snapshot.gameRunning))
+                                .help("Remove \(profile.title) from sidebar")
+                            } else {
+                                Text(profile.sidebarBadge)
                                     .font(.system(size: 9, weight: .semibold))
+                                    .fixedSize(horizontal: true, vertical: false)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
                                     .background(
-                                        (profile.id == vm.selectedProfileID ? Color.white.opacity(0.22) : BluePalette.primary.opacity(0.14)),
+                                        (isSelected ? Color.white.opacity(0.22) : BluePalette.primary.opacity(0.14)),
                                         in: Capsule()
                                     )
                             }
-                            .padding(.vertical, 3)
-                            .padding(.horizontal, 6)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                profile.id == vm.selectedProfileID
-                                    ? BluePalette.primary
-                                    : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            )
-                            .foregroundStyle(profile.id == vm.selectedProfileID ? .white : .primary)
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .padding(.vertical, 3)
+                        .padding(.horizontal, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            isSelected ? BluePalette.primary : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        )
+                        .foregroundStyle(isSelected ? .white : .primary)
+                        .contentShape(Rectangle())
+                        .onHover { hovering in
+                            if hovering {
+                                hoveredProfileID = profile.id
+                            } else if hoveredProfileID == profile.id {
+                                hoveredProfileID = nil
+                            }
+                        }
+                        .contextMenu {
+                            if canRemove {
+                                Button("Remove from Sidebar...", role: .destructive) {
+                                    vm.requestRemoveProfile(profile)
+                                }
+                                .disabled(vm.isBusy || (isSelected && vm.snapshot.gameRunning))
+                            }
+                        }
                     }
 
                     Button {
@@ -820,17 +870,17 @@ struct ContentView: View {
                     }
                 }
 
-                if !vm.selectedProfile.isBuiltIn {
+                if vm.canRemoveProfile(vm.selectedProfile) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Delete Custom Profile")
+                            Text("Remove Game from Sidebar")
                             Text("Removes this profile from BridgeBoost")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button("Remove Profile...", role: .destructive) {
-                            vm.confirmDeleteProfile = true
+                            vm.requestRemoveProfile(vm.selectedProfile)
                         }
                         .disabled(vm.isBusy || vm.snapshot.gameRunning)
                     }

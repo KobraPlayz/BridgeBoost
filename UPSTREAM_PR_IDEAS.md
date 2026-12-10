@@ -4,7 +4,7 @@ Fixes and quality-of-life improvements discovered while building **BridgeBoost**
 
 ## 1. Ship `libgstasf.dylib` (`gst-plugins-ugly` `asfdemux`) in WineCX 11.17
 - **Problem:** Bridgeplay bundles GStreamer `1.26.3` core libraries plus `avdec_wmv3`, `avdec_wmav2`, `avdec_wmapro`, and `libgstasfmux.dylib`, **but omits `libgstasf.dylib` (`asfdemux`)**. Any game playing Windows Media / ASF cutscenes via `winegstreamer` (e.g. Capcom RE Engine titles such as *Street Fighter 6 Demo*) fails right after logo playback with `Missing decoder: Advanced Streaming Format (ASF) (video/x-ms-asf)` and crashes (`EXCEPTION_ACCESS_VIOLATION`).
-- **PR Idea:** Include LGPL-2.1+ `libgstasf.dylib` built from `gst-plugins-ugly` alongside `libgstasfmux.dylib` in `CrossOver/lib/`.
+- **PR Idea:** Include LGPL-2.1+ `libgstasf.dylib` built from `gst-plugins-ugly` alongside `libgstasfmux.dylib` in `CrossOver/lib/gstreamer-1.0/`.
 
 ## 2. Windows-Spec Pointer Probing in `NtProtectVirtualMemory` (`ntdll.so`)
 - **Problem:** WineCX 11.17's Unix `NtProtectVirtualMemory` handler dereferences `BaseAddress` / `NumberOfBytesToProtect` without safely probing bad pointers, terminating the Unix process with `Exception c0000005 in system thread` when anti-cheat or DRM checks pass unmapped/invalid addresses.

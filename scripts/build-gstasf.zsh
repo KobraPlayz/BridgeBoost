@@ -222,7 +222,13 @@ ugly_src="$work/gst-plugins-ugly-${UGLY_VER}/gst/asfdemux"
   -lgstsdp-1.0.0 -lgsttag-1.0.0 -lgstaudio-1.0.0 -lgstvideo-1.0.0 -lgobject-2.0.0 -lglib-2.0.0 \
   -o "$output_path"
 
-print -r -- "4/4 Signing and updating LGPL license notice..."
+print -r -- "4/4 Rewriting rpaths to @loader_path/.. and signing..."
+for dep in $(/usr/bin/otool -L "$output_path" | /usr/bin/awk '/@loader_path\/lib/ {print $1}'); do
+  dep_base="${dep##*/}"
+  if [[ "$dep_base" != "libgstasf.dylib" ]]; then
+    /usr/bin/install_name_tool -change "$dep" "@loader_path/../${dep_base}" "$output_path"
+  fi
+done
 /bin/chmod 755 "$output_path"
 /usr/bin/codesign --force --sign - "$output_path"
 /bin/cp -p -- "$work/gst-plugins-ugly-${UGLY_VER}/COPYING" "${REPO_DIR}/LICENSES/GStreamer-LGPL-2.1.txt"

@@ -319,7 +319,7 @@ enum SystemInspector {
             }
             let gstasfSrc = payloadURL.appendingPathComponent("libgstasf.dylib")
             if let expected = sha256Hex(url: gstasfSrc) {
-                let gstasfDst = profile.isolatedCrossOverURL.appendingPathComponent("lib/libgstasf.dylib")
+                let gstasfDst = profile.isolatedCrossOverURL.appendingPathComponent("lib/gstreamer-1.0/libgstasf.dylib")
                 if sha256Hex(url: gstasfDst) != expected {
                     return .updateAvailable
                 }

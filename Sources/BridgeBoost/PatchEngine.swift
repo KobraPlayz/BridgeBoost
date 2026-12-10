@@ -142,14 +142,16 @@ actor PatchEngine {
         let gstasfSrc = payload.appendingPathComponent("libgstasf.dylib")
         var gstasfDstToVerify: String?
         if fm.fileExists(atPath: gstasfSrc.path) {
-            let gstasfDst = stagedCrossOver.appendingPathComponent("lib/libgstasf.dylib")
+            let gstPluginDir = stagedCrossOver.appendingPathComponent("lib/gstreamer-1.0", isDirectory: true)
+            try fm.createDirectory(at: gstPluginDir, withIntermediateDirectories: true)
+            let gstasfDst = gstPluginDir.appendingPathComponent("libgstasf.dylib")
             if fm.fileExists(atPath: gstasfDst.path) {
                 try fm.removeItem(at: gstasfDst)
             }
             try copyChecked(from: gstasfSrc, to: gstasfDst)
             try await runProcess("/bin/chmod", ["755", gstasfDst.path], log: log)
             gstasfDstToVerify = gstasfDst.path
-            log("Installed GStreamer ASF/WMV demuxer (libgstasf.dylib) for WMV/ASF video playback.")
+            log("Installed GStreamer ASF/WMV demuxer (lib/gstreamer-1.0/libgstasf.dylib) for WMV/ASF video playback.")
         }
 
         log("Generating process-scoped TLS sibling (ntdll-arc.dll)...")
@@ -251,6 +253,8 @@ actor PatchEngine {
         _ = await exitStatus("/usr/bin/xattr", ["-dr", "com.apple.quarantine", profile.isolatedRuntimeDirURL.path])
         _ = await exitStatus("/usr/bin/xattr", ["-dr", "com.apple.quarantine", profile.installedToolDirURL.path])
         log("Cleared macOS quarantine flags on installed runtime and Steam tool.")
+        let gstRegistry = profile.homeURL.appendingPathComponent(".cache/gstreamer-1.0/registry.x86_64.bin")
+        try? fm.removeItem(at: gstRegistry)
 
         log("Install complete: \(profile.toolDisplayName) (opt-in exes: \(profile.optInExesEnvValue))")
     }

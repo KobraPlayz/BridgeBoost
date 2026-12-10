@@ -18,12 +18,17 @@ Looking for untested games that need community testing? See **[TESTING.md](TESTI
 
 ---
 
-## Tested Games
+## Working Games
 
 | Game | Steam AppID | Status | Hardware & OS | Target Exe(s) | Notes |
 | --- | --- | --- | --- | --- | --- |
 | **THE FINALS** | `2073850` | **Verified** *(Practice Range & Live Multiplayer)* | Apple M2 Max (32 GB), macOS 27.2; Apple M4 Pro (24 GB), macOS 27.3 | `Discovery.exe`, `Discovery-d.exe`, `Discovery-e.exe` | **M2 Max (27.2):** 90–120 FPS on Medium, ~60 FPS on High. **M4 Pro (27.3):** ~100 FPS @ 1440p. Built-in profile. Disable Steam Overlay, keep DXR Off / GI Static for best FPS, and run **Apply Safe Defaults**. |
 | **Street Fighter™ 6 Demo** | `2154900` | **Verified** *(Intro Cutscenes, Menus & Matches)* | Apple M2 Max (32 GB), macOS 27.2 | `StreetFighter6.exe` | Locked **60 FPS** (game engine cap) with audio and WMV/ASF intro videos working. Fixed by BridgeBoost's bundled LGPL GStreamer ASF demuxer (`libgstasf.dylib`), resolving stock Bridgeplay's black-screen crash (`video/x-ms-asf`). On Retina screens, switch Display Mode to **Borderless Window** (or press `Option + Return`). |
+
+## Not Working / Blocked Games
+
+| Game | Steam AppID | Status | Hardware & OS | Target Exe(s) | Notes |
+| --- | --- | --- | --- | --- | --- |
 | **NBA 2K27** | `4356430` | **Blocked** (`rosetta-cpu`, `wine-seh`) | Apple M4 Pro (24 GB), macOS 27.2.1 | `NBA2K27.exe` | Reaches `SteamAPI_Init()`, then hits Apple Rosetta 2 `Segmentation.cpp: unsupported privilege level: 0` + off-stack SEH frame (`0xc0000005`) on both stock Bridgeplay and BridgeBoost ([Issue #1](../../issues/1)). |
 
 ---

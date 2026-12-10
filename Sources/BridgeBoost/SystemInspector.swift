@@ -229,6 +229,11 @@ enum SystemInspector {
                a != b {
                 return .updateAvailable
             }
+            if let a = sha256Hex(url: payloadURL.appendingPathComponent("runtime_loader")),
+               let b = sha256Hex(url: profile.isolatedCrossOverURL.appendingPathComponent("lib/arc-nt/runtime_loader")),
+               a != b {
+                return .updateAvailable
+            }
         }
         return .upToDate
     }

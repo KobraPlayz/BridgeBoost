@@ -32,7 +32,7 @@
 > [!NOTE]
 > **What it cannot fix:** Like all Wine/Rosetta setups on macOS, BridgeBoost cannot run games requiring Windows kernel-mode anti-cheat (Vanguard, BattlEye, Ricochet, EA Javelin), and it is **not** a blanket fix for all Denuvo Anti-Tamper DRM — games that execute unemulated Rosetta 2 CPU instructions still won't boot. Check **[COMPATIBILITY.md](COMPATIBILITY.md)** before testing.
 
-### Current Status (`v1.0.0-beta.5`)
+### Current Status (`v1.0.0-beta.6`)
 
 - **Verified:** **THE FINALS** *(Practice Range & Live Multiplayer on Apple M2 Max, macOS 27.2, Bridgeplay `WineCX 11.17` + GPTK 4.0 beta 3 D3DMetal — **90–120 FPS on Medium**, **~60 FPS on High**).*
 - **Experimental:** M1/M3/M4/M5 chips and custom Windows Steam games via **`+ Add Game...`** — see **[COMPATIBILITY.md](COMPATIBILITY.md)** for the tested games list.
@@ -54,7 +54,7 @@
 ## Quick Start
 
 1. **Install [Bridgeplay](https://bridgeplay.dev)** ([GitHub](https://github.com/raymondchins/Bridgeplay)) and make sure its `crossover-winecx-11.17` runner is installed.
-2. **Download BridgeBoost:** grab **`BridgeBoost-v1.0.0-beta.5-macOS.zip`** from **[Releases](https://github.com/KobraPlayz/BridgeBoost/releases)**, unzip it, and move `BridgeBoost.app` to `/Applications`.
+2. **Download BridgeBoost:** grab **`BridgeBoost-v1.0.0-beta.6-macOS.zip`** from **[Releases](https://github.com/KobraPlayz/BridgeBoost/releases)**, unzip it, and move `BridgeBoost.app` to `/Applications`.
 3. **Clear quarantine once** *(releases are ad-hoc signed without a paid Apple Developer ID)*:
    ```zsh
    xattr -cr /Applications/BridgeBoost.app
@@ -98,6 +98,8 @@ Check **[COMPATIBILITY.md](COMPATIBILITY.md)** first for confirmed games and com
 
 <details>
 <summary><strong>Key Technical Fixes Included</strong></summary>
+
+- **Instruction-guarded Rosetta syscall dispatch (`macOS 27.2+ / 27.3+`)**: Verifies 112 bytes of exact ARM64 instruction signatures across `libRosettaRuntime` and `runtime` in memory instead of pinning a single macOS 27.2 file hash, enabling full fast-syscall performance on macOS 27.3 (`26C60`) and future compatible 27.x updates with safe automatic fallback.
 
 - **macOS pthread TSD preservation across Wine signal exits (`bridgeboost-regions.dylib`)**: Interposes `_thread_set_tsd_base` (async-signal-safe) so WineCX 11.17 signal handlers keep `%gs` on macOS `pthread_tsd` (`%gs:0x18 == mach_thread_self`) instead of switching to the raw Windows TEB (`%gs:0x18 == 0`), eliminating Apple `Metal.framework` `MTLCompilerFSCache` `_os_unfair_lock_unowned_abort` (`EXCEPTION_ILLEGAL_INSTRUCTION`) crashes during multiplayer map loading and shader compilation.
 

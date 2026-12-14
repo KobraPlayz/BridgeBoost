@@ -25,6 +25,7 @@ private enum BluePalette {
 }
 
 struct ContentView: View {
+    @Environment(\.openURL) private var openURL
     @ObservedObject var vm: AppViewModel
     @State private var selectedTab: WorkspaceTab = .overview
     @State private var hoveredProfileID: String?
@@ -32,14 +33,14 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             sidebar
-                .navigationSplitViewColumnWidth(min: 204, ideal: 218, max: 250)
+                .navigationSplitViewColumnWidth(min: 226, ideal: 244, max: 280)
         } detail: {
             detailContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(nsColor: .windowBackgroundColor))
         }
         .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: 760, idealWidth: 820, minHeight: 520, idealHeight: 580)
+        .frame(minWidth: 860, idealWidth: 960, minHeight: 580, idealHeight: 680)
         .sheet(isPresented: $vm.showAddGameSheet) {
             AddGameSheet(existingAppIDs: Set(vm.profiles.map(\.appID))) { title, appID, exes, installFolderName in
                 vm.addCustomProfile(title: title, appID: appID, executablesText: exes, installFolderName: installFolderName)
@@ -123,18 +124,41 @@ struct ContentView: View {
                         let canRemove = vm.canRemoveProfile(profile)
                         let showRemoveButton = canRemove && (isHovered || isSelected)
 
-                        HStack(spacing: 6) {
+                        HStack(spacing: 8) {
                             Button {
                                 vm.selectProfile(profile.id)
                             } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: profile.isVerified ? "checkmark.seal.fill" : "flask.fill")
-                                        .font(.caption)
-                                        .foregroundStyle(isSelected ? .white : (profile.isVerified ? BluePalette.primary : .orange))
-                                    Text(profile.title)
-                                        .font(.callout.weight(isSelected ? .semibold : .regular))
-                                        .lineLimit(1)
-                                        .truncationMode(.tail)
+                                HStack(spacing: 9) {
+                                    SteamArtworkView(appID: profile.appID, kind: .cover) {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                .fill(isSelected ? Color.white.opacity(0.18) : (profile.isVerified ? BluePalette.primary.opacity(0.14) : Color.orange.opacity(0.14)))
+                                            Image(systemName: profile.isVerified ? "checkmark.seal.fill" : "flask.fill")
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(isSelected ? .white : (profile.isVerified ? BluePalette.primary : .orange))
+                                        }
+                                    }
+                                    .frame(width: 24, height: 34)
+                                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .strokeBorder(isSelected ? Color.white.opacity(0.32) : Color.primary.opacity(0.10), lineWidth: 0.75)
+                                    )
+                                    .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(profile.title)
+                                            .font(.callout.weight(isSelected ? .semibold : .medium))
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
+                                        HStack(spacing: 4) {
+                                            Image(systemName: profile.isVerified ? "checkmark.seal.fill" : "flask.fill")
+                                                .font(.system(size: 9))
+                                            Text(profile.sidebarBadge)
+                                                .font(.system(size: 10, weight: .medium))
+                                        }
+                                        .foregroundStyle(isSelected ? Color.white.opacity(0.84) : (profile.isVerified ? BluePalette.primary : .orange))
+                                    }
                                     Spacer(minLength: 2)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -153,21 +177,10 @@ struct ContentView: View {
                                 .buttonStyle(.plain)
                                 .disabled(vm.isBusy || (isSelected && vm.snapshot.gameRunning))
                                 .help("Remove \(profile.title) from sidebar")
-                            } else {
-                                Text(profile.sidebarBadge)
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(
-                                        (isSelected ? Color.white.opacity(0.22) : (profile.isVerified ? BluePalette.primary.opacity(0.14) : Color.orange.opacity(0.16))),
-                                        in: Capsule()
-                                    )
-                                    .foregroundStyle(isSelected ? .white : (profile.isVerified ? BluePalette.primary : .orange))
                             }
                         }
-                        .padding(.vertical, 3)
-                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .padding(.horizontal, 7)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(
                             isSelected ? BluePalette.primary : Color.clear,
@@ -356,111 +369,213 @@ struct ContentView: View {
                     liveProgressStrip
                 }
 
+                if vm.showOnboardingChecklist {
+                    onboardingChecklistCard
+                }
+
                 statStrip
 
                 runtimeSummaryCard
+
+                if !vm.selectedProfile.gameTips.isEmpty {
+                    gameTipsCard
+                }
             }
             .padding(18)
         }
     }
 
     private var heroBanner: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [BluePalette.midnightTop, BluePalette.midnightMid, BluePalette.cobaltEnd],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-
-            Canvas { context, size in
-                var slash1 = Path()
-                slash1.move(to: CGPoint(x: size.width * 0.68, y: 0))
-                slash1.addLine(to: CGPoint(x: size.width * 0.80, y: 0))
-                slash1.addLine(to: CGPoint(x: size.width * 0.62, y: size.height))
-                slash1.addLine(to: CGPoint(x: size.width * 0.50, y: size.height))
-                slash1.closeSubpath()
-                context.fill(slash1, with: .color(BluePalette.cyan.opacity(0.20)))
-
-                var slash2 = Path()
-                slash2.move(to: CGPoint(x: size.width * 0.84, y: 0))
-                slash2.addLine(to: CGPoint(x: size.width * 0.90, y: 0))
-                slash2.addLine(to: CGPoint(x: size.width * 0.72, y: size.height))
-                slash2.addLine(to: CGPoint(x: size.width * 0.66, y: size.height))
-                slash2.closeSubpath()
-                context.fill(slash2, with: .color(BluePalette.cyan.opacity(0.11)))
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        Text(vm.selectedProfile.title)
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(.white)
-                        Text(vm.snapshot.installState.badgeText)
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(.white.opacity(0.16), in: Capsule())
-                            .foregroundStyle(.white.opacity(0.95))
+        ZStack(alignment: .bottomLeading) {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 8) {
+                    HStack(spacing: 5) {
+                        Image(systemName: vm.selectedProfile.isVerified ? "checkmark.seal.fill" : "flask.fill")
+                            .font(.caption2.weight(.semibold))
+                        Text(vm.selectedProfile.sidebarBadge)
+                            .font(.caption2.weight(.semibold))
                     }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(
+                        (vm.selectedProfile.isVerified ? BluePalette.primary : Color.orange).opacity(0.32),
+                        in: Capsule()
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(.white.opacity(0.18), lineWidth: 0.75)
+                    )
+                    .foregroundStyle(.white)
 
-                    Text("\(vm.selectedProfile.subtitle)  •  D3DMetal & MetalFX")
-                        .font(.callout)
-                        .foregroundStyle(.white.opacity(0.76))
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(statusDotColor)
+                            .frame(width: 6, height: 6)
+                        Text(vm.snapshot.installState.badgeText)
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(.black.opacity(0.38), in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
+                    )
+                    .foregroundStyle(.white.opacity(0.95))
+
+                    Text("AppID \(vm.selectedProfile.appID)")
+                        .font(.caption2.monospacedDigit())
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(.black.opacity(0.32), in: Capsule())
+                        .foregroundStyle(.white.opacity(0.78))
+
+                    Spacer()
                 }
 
-                Spacer()
-
-                HStack(spacing: 8) {
-                    Button {
-                        vm.verifyPreflight()
-                    } label: {
-                        Text("Verify")
-                            .font(.callout.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.94))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(.white.opacity(0.14), in: Capsule())
+                HStack(alignment: .bottom, spacing: 14) {
+                    SteamArtworkView(appID: vm.selectedProfile.appID, kind: .cover) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(.white.opacity(0.12))
+                            Image(systemName: vm.selectedProfile.isVerified ? "checkmark.seal.fill" : "flask.fill")
+                                .font(.title2)
+                                .foregroundStyle(.white.opacity(0.9))
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .disabled(vm.isBusy || vm.snapshot.installState == .notInstalled)
+                    .frame(width: 54, height: 78)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(.white.opacity(0.32), lineWidth: 1)
+                    )
+                    .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
 
-                    Button {
-                        vm.installOrUpdate()
-                    } label: {
-                        HStack(spacing: 6) {
-                            if vm.isBusy {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .tint(BluePalette.midnightTop)
-                            } else {
-                                Image(systemName: primaryActionIcon)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(vm.selectedProfile.title)
+                            .font(.system(size: 24, weight: .bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.78)
+                            .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
+
+                        Text("\(vm.selectedProfile.subtitle)  •  D3DMetal & MetalFX")
+                            .font(.callout)
+                            .foregroundStyle(.white.opacity(0.84))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    HStack(spacing: 8) {
+                        Button {
+                            vm.verifyPreflight()
+                        } label: {
+                            Text("Verify")
+                                .font(.callout.weight(.medium))
+                                .foregroundStyle(.white.opacity(0.95))
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 7)
+                                .background(.black.opacity(0.35), in: Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(.white.opacity(0.24), lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(vm.isBusy || vm.snapshot.installState == .notInstalled)
+
+                        Button {
+                            vm.installOrUpdate()
+                        } label: {
+                            HStack(spacing: 6) {
+                                if vm.isBusy {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .tint(BluePalette.midnightTop)
+                                } else {
+                                    Image(systemName: primaryActionIcon)
+                                        .font(.callout.weight(.semibold))
+                                }
+                                Text(primaryActionTitle)
                                     .font(.callout.weight(.semibold))
                             }
-                            Text(primaryActionTitle)
-                                .font(.callout.weight(.semibold))
+                            .foregroundStyle(BluePalette.midnightTop)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(.white, in: Capsule())
+                            .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
                         }
-                        .foregroundStyle(BluePalette.midnightTop)
-                        .padding(.horizontal, 15)
-                        .padding(.vertical, 7)
-                        .background(.white, in: Capsule())
+                        .buttonStyle(.plain)
+                        .disabled(vm.isBusy || !vm.snapshot.canInstall)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(vm.isBusy || !vm.snapshot.canInstall)
+                    .fixedSize()
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.vertical, 22)
+            .padding(.vertical, 18)
+        }
+        .frame(minHeight: 168)
+        .background {
+            ZStack {
+                LinearGradient(
+                    colors: [BluePalette.midnightTop, BluePalette.midnightMid, BluePalette.cobaltEnd],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+
+                GeometryReader { geo in
+                    SteamArtworkView(appID: vm.selectedProfile.appID, kind: .hero) {
+                        Canvas { context, size in
+                            var slash1 = Path()
+                            slash1.move(to: CGPoint(x: size.width * 0.68, y: 0))
+                            slash1.addLine(to: CGPoint(x: size.width * 0.80, y: 0))
+                            slash1.addLine(to: CGPoint(x: size.width * 0.62, y: size.height))
+                            slash1.addLine(to: CGPoint(x: size.width * 0.50, y: size.height))
+                            slash1.closeSubpath()
+                            context.fill(slash1, with: .color(BluePalette.cyan.opacity(0.22)))
+
+                            var slash2 = Path()
+                            slash2.move(to: CGPoint(x: size.width * 0.84, y: 0))
+                            slash2.addLine(to: CGPoint(x: size.width * 0.90, y: 0))
+                            slash2.addLine(to: CGPoint(x: size.width * 0.72, y: size.height))
+                            slash2.addLine(to: CGPoint(x: size.width * 0.66, y: size.height))
+                            slash2.closeSubpath()
+                            context.fill(slash2, with: .color(BluePalette.cyan.opacity(0.12)))
+                        }
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                }
+
+                // Directional scrim: lets hero artwork shine on top-right while keeping text high-contrast bottom-left.
+                LinearGradient(
+                    colors: [
+                        BluePalette.midnightTop.opacity(0.92),
+                        BluePalette.midnightTop.opacity(0.66),
+                        BluePalette.midnightMid.opacity(0.26)
+                    ],
+                    startPoint: .bottomLeading,
+                    endPoint: .topTrailing
+                )
+
+                LinearGradient(
+                    colors: [
+                        .clear,
+                        BluePalette.midnightTop.opacity(0.84)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(.white.opacity(0.16), lineWidth: 1)
+                .strokeBorder(.white.opacity(0.18), lineWidth: 1)
         )
-        .fixedSize(horizontal: false, vertical: true)
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
     }
 
     private var primaryActionTitle: String {
@@ -483,26 +598,25 @@ struct ContentView: View {
     }
 
     private var statStrip: some View {
-        HStack(spacing: 0) {
-            StatColumn(
+        HStack(spacing: 10) {
+            MetricCard(
+                icon: "cpu",
                 title: "GPU",
                 value: vm.snapshot.gpuName,
                 detail: vm.snapshot.supportsRaytracing ? "HW RT Supported" : "No HW RT • DXR Off",
                 tint: BluePalette.primary
             )
 
-            verticalDivider
-
-            StatColumn(
+            MetricCard(
+                icon: "shippingbox.fill",
                 title: "Bridgeplay",
                 value: vm.snapshot.stockBridgeplayInstalled ? "WineCX 11.17" : "Missing",
                 detail: vm.snapshot.rosettaInstalled ? "Rosetta 2 Ready" : "Rosetta Missing",
                 tint: (vm.snapshot.stockBridgeplayInstalled && vm.snapshot.rosettaInstalled) ? .green : .red
             )
 
-            verticalDivider
-
-            StatColumn(
+            MetricCard(
+                icon: "hammer.fill",
                 title: "Dev Mode",
                 value: vm.snapshot.devToolsEnabled ? "Enabled" : "Disabled",
                 detail: vm.snapshot.devToolsEnabled ? "Mach Control OK" : "Needed for CPU fix",
@@ -512,9 +626,8 @@ struct ContentView: View {
                 pillAction: { vm.enableDevToolsSecurity() }
             )
 
-            verticalDivider
-
-            StatColumn(
+            MetricCard(
+                icon: "internaldrive.fill",
                 title: "Shader Cache",
                 value: vm.snapshot.formattedShaderCacheSize,
                 detail: vm.snapshot.shaderCacheDirPaths.isEmpty ? "Builds on launch" : "D3DMetal Cache",
@@ -524,21 +637,6 @@ struct ContentView: View {
                 pillAction: { vm.confirmClearCache = true }
             )
         }
-        .padding(.vertical, 12)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 1)
-                )
-        )
-    }
-
-    private var verticalDivider: some View {
-        Rectangle()
-            .fill(Color(nsColor: .separatorColor).opacity(0.55))
-            .frame(width: 1, height: 34)
     }
 
     private var liveProgressStrip: some View {
@@ -590,8 +688,12 @@ struct ContentView: View {
                 icon: "puzzlepiece.extension",
                 title: "Steam Compatibility Tool",
                 value: vm.selectedProfile.toolDisplayName,
-                badge: vm.snapshot.installState == .upToDate ? "Registered" : vm.snapshot.installState.badgeText,
-                badgeColor: vm.snapshot.installState == .upToDate ? .green : .secondary
+                badge: vm.snapshot.installState == .upToDate
+                    ? (vm.snapshot.steamToolSelected ? "Selected in Steam" : "Registered")
+                    : vm.snapshot.installState.badgeText,
+                badgeColor: vm.snapshot.installState == .upToDate
+                    ? (vm.snapshot.steamToolSelected ? .green : BluePalette.primary)
+                    : .secondary
             )
 
             Divider().padding(.leading, 40).opacity(0.45)
@@ -623,6 +725,176 @@ struct ContentView: View {
                 badge: vm.snapshot.gameInstalled ? "Found" : "Not Found",
                 badgeColor: vm.snapshot.gameInstalled ? .green : .secondary
             )
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 1)
+                )
+        )
+    }
+
+    private var onboardingChecklistCard: some View {
+        let bridgeplayReady = vm.snapshot.stockBridgeplayInstalled && vm.snapshot.stockBridgeplayRunFound
+        let devModeReady = vm.snapshot.devToolsEnabled || vm.snapshot.macOSMajorVersion < 27
+        let patchReady = vm.snapshot.installState == .upToDate
+        let steamToolSelected = vm.snapshot.steamToolSelected
+        let completedSteps = (bridgeplayReady ? 1 : 0) + (devModeReady ? 1 : 0) + (patchReady ? 1 : 0) + (steamToolSelected ? 1 : 0)
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "checklist")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(BluePalette.primary)
+                    Text("QUICK SETUP")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                HStack(spacing: 8) {
+                    Text(completedSteps == 4 ? "4 of 4 • Ready" : "\(completedSteps) of 4")
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(completedSteps == 4 ? .green : .secondary)
+
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color.secondary.opacity(0.18))
+                        Capsule()
+                            .fill(completedSteps == 4 ? Color.green : BluePalette.primary)
+                            .frame(width: 60 * CGFloat(completedSteps) / 4.0)
+                    }
+                    .frame(width: 60, height: 5)
+                }
+
+                Button("Hide") {
+                    vm.dismissOnboardingChecklist()
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 11)
+            .padding(.bottom, 8)
+
+            Divider().opacity(0.45)
+
+            OnboardingStepRow(
+                stepNumber: 1,
+                title: "Install Bridgeplay (WineCX 11.17)",
+                detail: bridgeplayReady ? "WineCX 11.17 runner detected." : "Install Bridgeplay and its WineCX 11.17 runner first.",
+                isDone: bridgeplayReady,
+                actionTitle: bridgeplayReady ? nil : "Get Bridgeplay",
+                actionDisabled: false,
+                action: {
+                    if let url = URL(string: "https://bridgeplay.dev") {
+                        openURL(url)
+                    }
+                }
+            )
+
+            Divider().padding(.leading, 40).opacity(0.45)
+
+            OnboardingStepRow(
+                stepNumber: 2,
+                title: "Enable Developer Tools Mode",
+                detail: vm.snapshot.macOSMajorVersion < 27
+                    ? "Not required on macOS \(vm.snapshot.macOSMajorVersion) (Wine-side mode)."
+                    : (vm.snapshot.devToolsEnabled ? "DevToolsSecurity enabled for Rosetta syscall dispatch." : "Needed on macOS 27.2+ for fast Rosetta syscall dispatch."),
+                isDone: devModeReady,
+                actionTitle: devModeReady ? nil : "Enable",
+                actionDisabled: vm.isBusy,
+                action: { vm.enableDevToolsSecurity() }
+            )
+
+            Divider().padding(.leading, 40).opacity(0.45)
+
+            OnboardingStepRow(
+                stepNumber: 3,
+                title: "Install Patched Runtime",
+                detail: patchReady
+                    ? "Isolated runtime and Steam tool are up to date."
+                    : "Builds an isolated compatibility tool for \(vm.selectedProfile.title) without touching stock Bridgeplay.",
+                isDone: patchReady,
+                actionTitle: patchReady ? nil : primaryActionTitle,
+                actionDisabled: vm.isBusy || !vm.snapshot.canInstall,
+                action: { vm.installOrUpdate() }
+            )
+
+            Divider().padding(.leading, 40).opacity(0.45)
+
+            OnboardingStepRow(
+                stepNumber: 4,
+                title: "Select Tool in Steam",
+                detail: steamToolSelected
+                    ? "Selected \"\(vm.selectedProfile.toolDisplayName)\" in Steam."
+                    : "Restart Steam → Properties → Compatibility → \"\(vm.selectedProfile.toolDisplayName)\"",
+                isDone: steamToolSelected,
+                isInformational: false,
+                actionTitle: steamToolSelected ? nil : "Copy Name",
+                actionDisabled: false,
+                action: { vm.copyToolDisplayName() }
+            )
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(BluePalette.primary.opacity(0.28), lineWidth: 1)
+                )
+        )
+    }
+
+    private var gameTipsCard: some View {
+        let tips = vm.selectedProfile.gameTips
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("TIPS FOR \(vm.selectedProfile.title.uppercased())")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+
+            ForEach(Array(tips.enumerated()), id: \.element.id) { idx, tip in
+                if idx == 0 {
+                    Divider().opacity(0.45)
+                } else {
+                    Divider().padding(.leading, 40).opacity(0.45)
+                }
+                HStack(spacing: 11) {
+                    Image(systemName: tip.icon)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(BluePalette.primary)
+                        .frame(width: 18)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tip.title)
+                            .font(.callout.weight(.medium))
+                        Text(tip.detail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    if let actionLabel = tip.actionLabel, let kind = tip.actionKind {
+                        Button(actionLabel) {
+                            vm.handleTipAction(kind)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(vm.isBusy || vm.snapshot.gameRunning)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+            }
         }
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -670,10 +942,54 @@ struct ContentView: View {
         )
     }
 
+    private func tabGameHeader(subtitle: String) -> some View {
+        HStack(spacing: 11) {
+            SteamArtworkView(appID: vm.selectedProfile.appID, kind: .cover) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(BluePalette.primary.opacity(0.14))
+                    Image(systemName: vm.selectedProfile.isVerified ? "checkmark.seal.fill" : "flask.fill")
+                        .font(.caption)
+                        .foregroundStyle(vm.selectedProfile.isVerified ? BluePalette.primary : .orange)
+                }
+            }
+            .frame(width: 24, height: 34)
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.75)
+            )
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 7) {
+                    Text(vm.selectedProfile.title)
+                        .font(.headline.weight(.semibold))
+                    Text(vm.snapshot.installState.badgeText)
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(statusDotColor.opacity(0.14), in: Capsule())
+                        .foregroundStyle(statusDotColor)
+                }
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.65))
+    }
+
     // MARK: - Configuration Tab
 
     private var configurationView: some View {
-        Form {
+        VStack(spacing: 0) {
+            tabGameHeader(subtitle: "Compatibility layers, graphics toggles, and per-game configuration")
+            Divider().opacity(0.5)
+
+            Form {
             Section("Compatibility Layers") {
                 Toggle(isOn: Binding(
                     get: { vm.options.enableSyscallDispatch },
@@ -780,6 +1096,19 @@ struct ContentView: View {
 
             if vm.selectedProfile.usesDiscoveryINI {
                 Section("Game Settings") {
+                    Toggle(isOn: Binding(
+                        get: { vm.autoApplySafeDefaultsOnInstall },
+                        set: { vm.setAutoApplySafeDefaults($0) }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Auto-apply Safe Defaults on Install")
+                            Text("Automatically enforces safe GameUserSettings.ini defaults whenever the patch is installed or updated")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .disabled(vm.isBusy)
+
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("GameUserSettings.ini Guardrails")
@@ -792,6 +1121,49 @@ struct ContentView: View {
                             vm.applySafeGameSettings()
                         }
                         .disabled(vm.isBusy || vm.snapshot.gameRunning)
+                    }
+                }
+            }
+
+            if vm.selectedProfile.supportsSF6BorderlessPreset {
+                Section("Preset Config Tweaks") {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Retina Borderless Window Helper")
+                            Text("Updates config.ini (WindowMode=BorderlessWindow), or press Option + Return (⌥↩) in-game")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Set Borderless Window") {
+                            vm.applySF6BorderlessPreset()
+                        }
+                        .disabled(vm.isBusy || vm.snapshot.gameRunning)
+                    }
+                }
+            }
+
+            if !vm.selectedProfile.gameTips.isEmpty {
+                Section("Tips for \(vm.selectedProfile.title)") {
+                    ForEach(vm.selectedProfile.gameTips) { tip in
+                        HStack(spacing: 10) {
+                            Image(systemName: tip.icon)
+                                .foregroundStyle(BluePalette.primary)
+                                .frame(width: 18)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(tip.title)
+                                Text(tip.detail)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if let label = tip.actionLabel, let kind = tip.actionKind {
+                                Button(label) {
+                                    vm.handleTipAction(kind)
+                                }
+                                .disabled(vm.isBusy || vm.snapshot.gameRunning)
+                            }
+                        }
                     }
                 }
             }
@@ -841,6 +1213,21 @@ struct ContentView: View {
             }
 
             Section("Maintenance") {
+                if !vm.showOnboardingChecklist {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Setup Checklist")
+                            Text("Show the 4-step Quick Setup guide on the Overview tab")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Show Checklist") {
+                            vm.resetOnboardingChecklist()
+                        }
+                    }
+                }
+
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("D3DMetal Shader Cache")
@@ -890,6 +1277,7 @@ struct ContentView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+        }
     }
 
     private var updateStatusSummary: String {
@@ -913,14 +1301,13 @@ struct ContentView: View {
 
     private var diagnosticsView: some View {
         VStack(spacing: 12) {
+            tabGameHeader(subtitle: "Capture SEH/Unix faults + dyld address maps and export one-click zip bundles")
+                .overlay(alignment: .bottom) { Divider().opacity(0.5) }
+
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Diagnostics & Crash Capture")
-                        .font(.title3.weight(.bold))
-                    Text("Capture SEH/Unix faults + dyld address maps and export one-click zip bundles")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text("Diagnostics & Crash Capture")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.secondary)
                 Spacer()
                 Button("Open Logs") {
                     vm.openLogsFolder()
@@ -945,7 +1332,6 @@ struct ContentView: View {
                 .disabled(vm.isBusy)
             }
             .padding(.horizontal, 18)
-            .padding(.top, 16)
 
             // Diagnostic Capture Mode Card
             HStack(spacing: 12) {
@@ -1327,6 +1713,22 @@ private struct AddGameSheet: View {
                                 scannedExecutablesText = preferredExecutables(for: game).joined(separator: ", ")
                             } label: {
                                 HStack(spacing: 10) {
+                                    SteamArtworkView(appID: game.appID, kind: .header) {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                .fill(isSelected ? Color.white.opacity(0.18) : Color.secondary.opacity(0.14))
+                                            Image(systemName: isVerified ? "checkmark.seal.fill" : (game.isWindowsGame ? "gamecontroller.fill" : "desktopcomputer"))
+                                                .font(.caption)
+                                                .foregroundStyle(isSelected ? .white : .secondary)
+                                        }
+                                    }
+                                    .frame(width: 48, height: 24)
+                                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .strokeBorder(isSelected ? Color.white.opacity(0.28) : Color.primary.opacity(0.08), lineWidth: 0.75)
+                                    )
+
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack(spacing: 6) {
                                             Text(game.title)
@@ -1503,7 +1905,8 @@ private struct SidebarBrandBadge: View {
     }
 }
 
-private struct StatColumn: View {
+private struct MetricCard: View {
+    let icon: String
     let title: String
     let value: String
     let detail: String
@@ -1513,15 +1916,24 @@ private struct StatColumn: View {
     var pillAction: (() -> Void)? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(tint)
-                    .frame(width: 6, height: 6)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(tint.opacity(0.14))
+                    Image(systemName: icon)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
+                .frame(width: 22, height: 22)
+
                 Text(title.uppercased())
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
-                Spacer()
+                    .lineLimit(1)
+
+                Spacer(minLength: 2)
+
                 if let pillTitle, let pillAction {
                     Button(pillTitle, action: pillAction)
                         .buttonStyle(.bordered)
@@ -1529,10 +1941,12 @@ private struct StatColumn: View {
                         .disabled(pillDisabled)
                 }
             }
+
             Text(value)
-                .font(.callout.weight(.semibold))
+                .font(.callout.weight(.bold))
                 .lineLimit(1)
                 .truncationMode(.tail)
+
             Text(detail)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -1540,7 +1954,16 @@ private struct StatColumn: View {
                 .truncationMode(.tail)
         }
         .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 1)
+                )
+        )
     }
 }
 
@@ -1579,5 +2002,63 @@ private struct SummaryRow: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
+    }
+}
+
+private struct OnboardingStepRow: View {
+    let stepNumber: Int
+    let title: String
+    let detail: String
+    let isDone: Bool
+    var isInformational: Bool = false
+    let actionTitle: String?
+    let actionDisabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 11) {
+            ZStack {
+                if isDone {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.green)
+                } else {
+                    Circle()
+                        .fill(isInformational ? BluePalette.primary.opacity(0.15) : Color.orange.opacity(0.15))
+                        .frame(width: 18, height: 18)
+                    Text("\(stepNumber)")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(isInformational ? BluePalette.primary : .orange)
+                }
+            }
+            .frame(width: 18)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.callout.weight(.medium))
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
+            Spacer()
+
+            if let actionTitle {
+                Button(actionTitle, action: action)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(actionDisabled)
+            } else if isDone {
+                Text("Done")
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Color.green.opacity(0.14), in: Capsule())
+                    .foregroundStyle(.green)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
     }
 }

@@ -24,6 +24,12 @@ enum PatchEngineError: LocalizedError {
 actor PatchEngine {
     typealias Logger = @Sendable (String) -> Void
 
+    /// Bump only when launch scripts, run-base derivation, ntdll-arc patching, or runtime layout change.
+    /// UI-only app updates should leave this unchanged so games are not needlessly flagged "Update Available".
+    nonisolated static let patchRevision = "1.0.0"
+    /// Earlier stamps whose generated tool scripts/layout are identical to `patchRevision`.
+    nonisolated static let compatiblePatchRevisions: Set<String> = ["1.0.0-beta.8", "1.0.0"]
+
     nonisolated static func resolvePayloadURL() -> URL? {
         let fm = FileManager.default
         if let bundleRes = Bundle.main.resourceURL?.appendingPathComponent("Payload", isDirectory: true),
@@ -33,7 +39,13 @@ actor PatchEngine {
         return nil
     }
 
-    func installOrUpdate(profile: GameProfile, options: RuntimeOptions, log: @escaping Logger) async throws {
+    func installOrUpdate(
+        profile: GameProfile,
+        options: RuntimeOptions,
+        autoApplySafeDefaults: Bool = false,
+        supportsRaytracing: Bool = false,
+        log: @escaping Logger
+    ) async throws {
         if SystemInspector.isProfileRunning(profile) {
             throw PatchEngineError.gameRunning(profile.title)
         }
@@ -235,7 +247,7 @@ actor PatchEngine {
         try (manifestVDF + "\n").write(to: toolStageDir.appendingPathComponent("toolmanifest.vdf"), atomically: true, encoding: .utf8)
         try (profile.bridgeplayBuildID + "\n").write(to: toolStageDir.appendingPathComponent("build"), atomically: true, encoding: .utf8)
         try ("rosetta\n").write(to: toolStageDir.appendingPathComponent("bridgeboost-flavor"), atomically: true, encoding: .utf8)
-        try (AppUpdater.currentVersionString + "\n").write(to: toolStageDir.appendingPathComponent("bridgeboost-version"), atomically: true, encoding: .utf8)
+        try (Self.patchRevision + "\n").write(to: toolStageDir.appendingPathComponent("bridgeboost-version"), atomically: true, encoding: .utf8)
 
         let stockAlerts = profile.stockBridgeplayToolURL.appendingPathComponent("bridgeplay-alerts.tsv")
         if fm.fileExists(atPath: stockAlerts.path) {
@@ -255,6 +267,14 @@ actor PatchEngine {
         log("Cleared macOS quarantine flags on installed runtime and Steam tool.")
         let gstRegistry = profile.homeURL.appendingPathComponent(".cache/gstreamer-1.0/registry.x86_64.bin")
         try? fm.removeItem(at: gstRegistry)
+
+        if autoApplySafeDefaults && profile.usesDiscoveryINI {
+            if fm.fileExists(atPath: profile.gameUserSettingsURL.path) {
+                try applySafeGameSettings(profile: profile, supportsRaytracing: supportsRaytracing, log: log)
+            } else {
+                log("GameUserSettings.ini not found yet — launch \(profile.title) once, then click Apply Safe Defaults in Configuration.")
+            }
+        }
 
         log("Install complete: \(profile.toolDisplayName) (opt-in exes: \(profile.optInExesEnvValue))")
     }
@@ -596,6 +616,84 @@ actor PatchEngine {
         let updated = lines.joined(separator: lineEnding)
         try updated.write(to: iniURL, atomically: true, encoding: .utf8)
         log("Applied safe GameUserSettings.ini defaults (Reflex Off, AntiLag2 Off, Background Energy Saving Off\(supportsRaytracing ? "" : ", Static GI")).")
+    }
+
+    func applySF6BorderlessPreset(profile: GameProfile, log: @escaping Logger) throws {
+        if SystemInspector.isProfileRunning(profile) {
+            throw PatchEngineError.gameRunning(profile.title)
+        }
+        guard let installURL = profile.resolveSteamInstallURL() else {
+            throw PatchEngineError.prerequisiteMissing("Could not locate Steam install folder for \(profile.title).")
+        }
+        let iniURL = installURL.appendingPathComponent("config.ini")
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: iniURL.path) else {
+            throw PatchEngineError.prerequisiteMissing("config.ini has not been created yet. Launch \(profile.title) once first, or press Option + Return in-game to toggle Borderless Window.")
+        }
+
+        let backupURL = installURL.appendingPathComponent("config.ini.bridgeboost-bak-\(Int(Date().timeIntervalSince1970))")
+        try fm.copyItem(at: iniURL, to: backupURL)
+        log("Backed up config.ini to \(backupURL.lastPathComponent)")
+        if let items = try? fm.contentsOfDirectory(
+            at: installURL,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            let oldBackups = items
+                .filter { $0.lastPathComponent.hasPrefix("config.ini.bridgeboost-bak-") }
+                .sorted {
+                    let d1 = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                    let d2 = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                    return d1 > d2
+                }
+            for stale in oldBackups.dropFirst(3) {
+                try? fm.removeItem(at: stale)
+            }
+        }
+
+        let raw = try String(contentsOf: iniURL, encoding: .utf8)
+        let lineEnding = raw.contains("\r\n") ? "\r\n" : "\n"
+        var lines = raw.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+
+        var inRenderConfig = false
+        var updatedWindowMode = false
+        var renderConfigIdx: Int?
+
+        for idx in lines.indices {
+            let trimmed = lines[idx].trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("[") && trimmed.hasSuffix("]") {
+                let isRender = trimmed.caseInsensitiveCompare("[RenderConfig]") == .orderedSame
+                inRenderConfig = isRender
+                if isRender && renderConfigIdx == nil {
+                    renderConfigIdx = idx
+                }
+                continue
+            }
+            if inRenderConfig, let eq = lines[idx].firstIndex(of: "=") {
+                let key = lines[idx][..<eq].trimmingCharacters(in: .whitespaces)
+                if key.caseInsensitiveCompare("WindowMode") == .orderedSame {
+                    lines[idx] = "WindowMode=BorderlessWindow"
+                    updatedWindowMode = true
+                    break
+                }
+            }
+        }
+
+        if !updatedWindowMode {
+            if let secIdx = renderConfigIdx {
+                lines.insert("WindowMode=BorderlessWindow", at: secIdx + 1)
+            } else {
+                if let last = lines.last, !last.isEmpty {
+                    lines.append("")
+                }
+                lines.append("[RenderConfig]")
+                lines.append("WindowMode=BorderlessWindow")
+            }
+        }
+
+        let updated = lines.joined(separator: lineEnding)
+        try updated.write(to: iniURL, atomically: true, encoding: .utf8)
+        log("Updated \(profile.title) config.ini: WindowMode=BorderlessWindow.")
     }
 
     func enableDevToolsSecurity(log: @escaping Logger) async throws {

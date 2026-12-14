@@ -29,6 +29,11 @@ final class AppViewModel: ObservableObject {
     @Published var updateChannel: UpdateChannel
     @Published var updateState: UpdateCheckResult = .idle
     @Published var confirmInstallAppUpdate = false
+    @Published var showOnboardingChecklist: Bool
+    @Published var autoApplySafeDefaultsOnInstall: Bool
+
+    private static let hideOnboardingKey = "bridgeboost.hideOnboardingChecklist"
+    private static let autoApplySafeDefaultsKey = "bridgeboost.autoApplySafeDefaults"
 
     private let engine = PatchEngine()
     private let updater = AppUpdater()
@@ -57,6 +62,12 @@ final class AppViewModel: ObservableObject {
         self.selectedProfileID = first.id
         self.snapshot = initialSnapshot
         self.updateChannel = savedChannel
+        self.showOnboardingChecklist = !UserDefaults.standard.bool(forKey: Self.hideOnboardingKey)
+        if UserDefaults.standard.object(forKey: Self.autoApplySafeDefaultsKey) == nil {
+            self.autoApplySafeDefaultsOnInstall = true
+        } else {
+            self.autoApplySafeDefaultsOnInstall = UserDefaults.standard.bool(forKey: Self.autoApplySafeDefaultsKey)
+        }
         self.options = RuntimeOptions.recommended(
             for: first,
             supportsRaytracing: initialSnapshot.supportsRaytracing
@@ -212,6 +223,8 @@ final class AppViewModel: ObservableObject {
     func installOrUpdate() {
         let prof = selectedProfile
         let opts = options
+        let autoApply = autoApplySafeDefaultsOnInstall
+        let supportsRT = snapshot.supportsRaytracing
         let title: String
         switch snapshot.installState {
         case .notInstalled: title = "Installing \(prof.title) Patch"
@@ -219,7 +232,13 @@ final class AppViewModel: ObservableObject {
         case .upToDate, .incomplete: title = "Rebuilding \(prof.title) Patch"
         }
         runTask(title: title) { [engine] logger in
-            try await engine.installOrUpdate(profile: prof, options: opts, log: logger)
+            try await engine.installOrUpdate(
+                profile: prof,
+                options: opts,
+                autoApplySafeDefaults: autoApply,
+                supportsRaytracing: supportsRT,
+                log: logger
+            )
         } successMessage: {
             "Patched runtime installed. Restart Steam if open, then select \"\(prof.toolDisplayName)\" under Properties → Compatibility."
         }
@@ -264,6 +283,46 @@ final class AppViewModel: ObservableObject {
             try await engine.applySafeGameSettings(profile: prof, supportsRaytracing: supportsRT, log: logger)
         } successMessage: {
             "Backed up GameUserSettings.ini and applied safe D3DMetal defaults."
+        }
+    }
+
+    func applySF6BorderlessPreset() {
+        let prof = selectedProfile
+        runTask(title: "Setting Borderless Window for \(prof.title)") { [engine] logger in
+            try await engine.applySF6BorderlessPreset(profile: prof, log: logger)
+        } successMessage: {
+            "Backed up config.ini and set WindowMode=BorderlessWindow."
+        }
+    }
+
+    func setAutoApplySafeDefaults(_ enabled: Bool) {
+        autoApplySafeDefaultsOnInstall = enabled
+        UserDefaults.standard.set(enabled, forKey: Self.autoApplySafeDefaultsKey)
+    }
+
+    func dismissOnboardingChecklist() {
+        showOnboardingChecklist = false
+        UserDefaults.standard.set(true, forKey: Self.hideOnboardingKey)
+    }
+
+    func resetOnboardingChecklist() {
+        showOnboardingChecklist = true
+        UserDefaults.standard.set(false, forKey: Self.hideOnboardingKey)
+    }
+
+    func copyToolDisplayName() {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(selectedProfile.toolDisplayName, forType: .string)
+        banner = BannerMessage(kind: .info, text: "Copied \"\(selectedProfile.toolDisplayName)\" to clipboard.")
+    }
+
+    func handleTipAction(_ kind: GameTip.ActionKind) {
+        switch kind {
+        case .applySafeDefaults:
+            applySafeGameSettings()
+        case .applySF6Borderless:
+            applySF6BorderlessPreset()
         }
     }
 

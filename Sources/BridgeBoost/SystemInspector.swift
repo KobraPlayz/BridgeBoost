@@ -48,6 +48,7 @@ struct SystemSnapshot: Equatable, Sendable {
     let stockBridgeplayInstalled: Bool
     let stockBridgeplayRunFound: Bool
     let steamInstalled: Bool
+    let steamToolSelected: Bool
     let gameInstalled: Bool
     let gameInstallPath: String?
     let gameRunning: Bool
@@ -72,7 +73,7 @@ struct SystemSnapshot: Equatable, Sendable {
     static func placeholder(profile: GameProfile) -> SystemSnapshot {
         let device = MTLCreateSystemDefaultDevice()
         let gpuName = device?.name ?? "Apple Silicon GPU"
-        let supportsRT = device?.supportsRaytracing ?? false
+        let supportsRT = SystemInspector.supportsHardwareRaytracing(device: device)
         let osVer = ProcessInfo.processInfo.operatingSystemVersion
         let macOSVersion = "macOS \(osVer.majorVersion).\(osVer.minorVersion).\(osVer.patchVersion)"
         return SystemSnapshot(
@@ -85,6 +86,7 @@ struct SystemSnapshot: Equatable, Sendable {
             stockBridgeplayInstalled: false,
             stockBridgeplayRunFound: false,
             steamInstalled: false,
+            steamToolSelected: false,
             gameInstalled: false,
             gameInstallPath: nil,
             gameRunning: false,
@@ -105,11 +107,21 @@ struct SystemSnapshot: Equatable, Sendable {
 }
 
 enum SystemInspector {
+    static func supportsHardwareRaytracing(device: MTLDevice?) -> Bool {
+        guard let device else { return false }
+        // On macOS 27 Metal 4, MTLDevice.supportsRaytracing returns true on M1/M2 (Apple7/Apple8)
+        // via software RT fallback. Hardware ray-tracing cores exist on Apple9+ (M3 and newer).
+        if device.supportsFamily(.apple7) {
+            return device.supportsRaytracing && device.supportsFamily(.apple9)
+        }
+        return device.supportsRaytracing
+    }
+
     static func collect(profile: GameProfile, payloadURL: URL?) -> SystemSnapshot {
         let fm = FileManager.default
         let device = MTLCreateSystemDefaultDevice()
         let gpuName = device?.name ?? "Apple Silicon GPU"
-        let supportsRT = device?.supportsRaytracing ?? false
+        let supportsRT = supportsHardwareRaytracing(device: device)
         let osVer = ProcessInfo.processInfo.operatingSystemVersion
         let macOSVersion = "macOS \(osVer.majorVersion).\(osVer.minorVersion).\(osVer.patchVersion)"
 
@@ -132,6 +144,8 @@ enum SystemInspector {
         let gameRunning = isProfileRunning(profile)
 
         let installState = inspectInstallState(profile: profile, payloadURL: payloadURL)
+        let selectedSteamTool = readSelectedSteamCompatTool(steamRootURL: profile.steamRootURL, appID: profile.appID)
+        let steamToolSelected = (selectedSteamTool == profile.toolID)
 
         let cacheRoot = d3dMetalCacheRootURL()
         var cacheBytes: UInt64 = 0
@@ -177,6 +191,7 @@ enum SystemInspector {
             stockBridgeplayInstalled: stockBridgeplayInstalled,
             stockBridgeplayRunFound: stockBridgeplayRunFound,
             steamInstalled: steamInstalled,
+            steamToolSelected: steamToolSelected,
             gameInstalled: gameInstalled,
             gameInstallPath: resolvedInstallURL?.path,
             gameRunning: gameRunning,
@@ -187,6 +202,73 @@ enum SystemInspector {
             hasUnsafeGameSettings: !iniCheck.isEmpty,
             findings: findings
         )
+    }
+
+    static func readSelectedSteamCompatTool(steamRootURL: URL, appID: String) -> String? {
+        let configURL = steamRootURL.appendingPathComponent("config/config.vdf")
+        guard let text = try? String(contentsOf: configURL, encoding: .utf8) else {
+            return nil
+        }
+
+        var awaitingMappingOpen = false
+        var mappingDepth = 0
+        var awaitingAppOpen = false
+        var appDepth: Int?
+
+        for rawLine in text.components(separatedBy: .newlines) {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+
+            if mappingDepth == 0 {
+                if awaitingMappingOpen {
+                    if trimmed == "{" {
+                        mappingDepth = 1
+                    }
+                    awaitingMappingOpen = false
+                } else if trimmed.caseInsensitiveCompare("\"CompatToolMapping\"") == .orderedSame {
+                    awaitingMappingOpen = true
+                }
+                continue
+            }
+
+            if trimmed == "{" {
+                mappingDepth += 1
+                if awaitingAppOpen {
+                    appDepth = mappingDepth
+                    awaitingAppOpen = false
+                }
+                continue
+            }
+
+            if trimmed == "}" {
+                if appDepth == mappingDepth {
+                    return nil
+                }
+                mappingDepth -= 1
+                if mappingDepth == 0 {
+                    return nil
+                }
+                continue
+            }
+
+            if mappingDepth == 1 {
+                if trimmed == "\"\(appID)\"" {
+                    awaitingAppOpen = true
+                } else {
+                    awaitingAppOpen = false
+                }
+            } else if let targetDepth = appDepth, mappingDepth == targetDepth {
+                if trimmed.hasPrefix("\"name\"") {
+                    let tail = String(trimmed.dropFirst("\"name\"".count))
+                    let parts = tail.split(separator: "\"", omittingEmptySubsequences: false)
+                    if parts.count >= 2 {
+                        let value = String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+                        return value.isEmpty ? nil : value
+                    }
+                }
+            }
+        }
+        return nil
     }
 
     static func d3dMetalCacheRootURL() -> URL? {
@@ -298,7 +380,7 @@ enum SystemInspector {
         let versionURL = profile.installedToolDirURL.appendingPathComponent("bridgeboost-version")
         guard let stampedVersion = try? String(contentsOf: versionURL, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines),
-              stampedVersion == AppUpdater.currentVersionString else {
+              PatchEngine.compatiblePatchRevisions.contains(stampedVersion) else {
             return .updateAvailable
         }
 

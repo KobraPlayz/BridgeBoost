@@ -305,6 +305,71 @@ struct GameProfile: Identifiable, Hashable, Codable, Sendable {
     func resolveSteamInstallURL() -> URL? {
         SteamLibraryScanner.resolveInstallURL(appID: appID, fallbackFolderName: steamInstallFolderName)
     }
+
+    var supportsSF6BorderlessPreset: Bool {
+        appID == "2154900"
+    }
+
+    var gameTips: [GameTip] {
+        if appID == "2073850" {
+            return [
+                GameTip(
+                    id: "finals-overlay",
+                    icon: "rectangle.on.rectangle.slash",
+                    title: "Disable Steam Overlay in Steam Properties",
+                    detail: "Turn off \"Enable the Steam Overlay while in-game\" for THE FINALS in Steam to avoid Metal 3/4 compositor stalls."
+                ),
+                GameTip(
+                    id: "finals-ini",
+                    icon: "slider.horizontal.3",
+                    title: "Use Safe Graphics Defaults",
+                    detail: "Keep NVIDIA Reflex Off, AntiLag2 Off, and GI Static on M1/M2 GPUs for smooth frame pacing and zero swapchain hangs.",
+                    actionLabel: "Apply Safe Defaults",
+                    actionKind: .applySafeDefaults
+                )
+            ]
+        }
+        if appID == "2154900" {
+            return [
+                GameTip(
+                    id: "sf6-borderless",
+                    icon: "macwindow",
+                    title: "Use Borderless Window on Retina Displays",
+                    detail: "Switch Display Mode to Borderless Window in-game or press Option + Return (⌥↩) so the viewport scales cleanly.",
+                    actionLabel: "Set Borderless",
+                    actionKind: .applySF6Borderless
+                ),
+                GameTip(
+                    id: "sf6-asf",
+                    icon: "film",
+                    title: "WMV/ASF Cutscenes Enabled",
+                    detail: "BridgeBoost bundles libgstasf.dylib (asfdemux) in your isolated runner so Capcom intro videos play without black-screen crashes."
+                )
+            ]
+        }
+        return [
+            GameTip(
+                id: "custom-baseline",
+                icon: "flask",
+                title: "Compare Against Stock Bridgeplay",
+                detail: "Test on stock Bridgeplay first; if the game crashes under BridgeBoost, turn on Diagnostic Capture Mode in Diagnostics and export a redacted Debug Bundle."
+            )
+        ]
+    }
+}
+
+struct GameTip: Identifiable, Hashable, Sendable {
+    enum ActionKind: Hashable, Sendable {
+        case applySafeDefaults
+        case applySF6Borderless
+    }
+
+    let id: String
+    let icon: String
+    let title: String
+    let detail: String
+    var actionLabel: String? = nil
+    var actionKind: ActionKind? = nil
 }
 
 enum ProfileStore {

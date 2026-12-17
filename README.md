@@ -26,13 +26,13 @@
 
 - **Fixes startup & memory-protection crashes:** Stops WineCX 11.17 from killing games when user-mode anti-cheat or runtime checks probe protected memory (the crash that prevents games like THE FINALS from even reaching the menu on stock Bridgeplay).
 - **Cuts Rosetta 2 CPU & syscall overhead:** Adds fast Wine syscall dispatch, JIT/unpacked code-region handling, and Wine TLS fixes so heavy games boot cleanly and stay smooth without needing a paid CrossOver license.
-- **Prevents M1/M2 GPU & shader hangs:** Automatically disables unsupported ray-tracing shaders on M1/M2 GPUs (leaving DXR available on M3+), isolates stale Steam `wineserver` sessions, and auto-recovers corrupted Unreal shader caches.
+- **Prevents M1/M2 GPU & shader hangs:** Defaults DXR ray tracing Off everywhere (opt-in on M3+, locked Off on M1/M2 GPUs), isolates stale Steam `wineserver` sessions, and auto-recovers corrupted Unreal shader caches.
 - **1-click setup, controller fixes & crash logs:** Auto-scans your installed Windows Steam games, keeps each game isolated from stock Bridgeplay, adds verified macOS controller mappings (e.g. 8BitDo Ultimate 2 Wireless), and exports privacy-scrubbed Debug Bundles when troubleshooting new games.
 
 > [!NOTE]
 > **What it cannot fix:** Like all Wine/Rosetta setups on macOS, BridgeBoost cannot run games requiring Windows kernel-mode anti-cheat (Vanguard, BattlEye, Ricochet, EA Javelin), and it is **not** a blanket fix for all Denuvo Anti-Tamper DRM — games that execute unemulated Rosetta 2 CPU instructions still won't boot. Check **[COMPATIBILITY.md](COMPATIBILITY.md)** before testing.
 
-### Current Status (`v1.0.0`)
+### Current Status (`v1.0.1`)
 
 - **Verified:**
   - **THE FINALS** *(UE5 — Practice Range & Live Multiplayer on Apple M2 Max / macOS 27.2: **90–120 FPS on Medium**, **~60 FPS on High**; community-verified on Apple M4 Pro 24 GB / macOS 27.3: **~100 FPS @ 1440p**).*
@@ -48,7 +48,7 @@
 | --- | --- |
 | **Mac** | Apple Silicon (M1 / M2 / M3 / M4 / M5) with Rosetta 2 installed |
 | **macOS** | **macOS 27.2+** recommended for full Rosetta syscall support *(macOS 26.x automatically defaults the optional Rosetta 27.2 patch to Off and still applies Wine-side memory, TLS, and DXR fixes)* |
-| **Runner** | **[Bridgeplay](https://bridgeplay.dev)** ([GitHub](https://github.com/raymondchins/Bridgeplay)) with the `crossover-winecx-11.17` runner installed |
+| **Runner** | **[Bridgeplay](https://bridgeplay.dev)** ([GitHub](https://github.com/raymondchins/Bridgeplay)) with the `crossover-winecx-11.17` runner installed *(supports stock `11.17` and Bridgeplay `0.7.78+` `11.17-bp.1`)* |
 | **Storefront** | Native macOS Steam *(no Xcode Command Line Tools or Python 3 required — patching runs natively in Swift)* |
 
 ---
@@ -56,7 +56,7 @@
 ## Quick Start
 
 1. **Install [Bridgeplay](https://bridgeplay.dev)** ([GitHub](https://github.com/raymondchins/Bridgeplay)) and make sure its `crossover-winecx-11.17` runner is installed.
-2. **Download BridgeBoost:** grab **`BridgeBoost-v1.0.0-macOS.zip`** from **[Releases](https://github.com/KobraPlayz/BridgeBoost/releases)**, unzip it, and move `BridgeBoost.app` to `/Applications`.
+2. **Download BridgeBoost:** grab **`BridgeBoost-v1.0.1-macOS.zip`** from **[Releases](https://github.com/KobraPlayz/BridgeBoost/releases)**, unzip it, and move `BridgeBoost.app` to `/Applications`.
 3. **Clear quarantine once** *(releases are ad-hoc signed without a paid Apple Developer ID)*:
    ```zsh
    xattr -cr /Applications/BridgeBoost.app
@@ -103,11 +103,12 @@ Looking for games to test? Check **[TESTING.md](TESTING.md)** for high-priority 
 <summary><strong>Key Technical Fixes Included</strong></summary>
 
 - **Instruction-guarded Rosetta syscall dispatch (`macOS 27.2+ / 27.3+`)**: Verifies 112 bytes of exact ARM64 instruction signatures across `libRosettaRuntime` and `runtime` in memory instead of pinning a single macOS 27.2 file hash, enabling full fast-syscall performance on macOS 27.3 (`26C60`) and future compatible 27.x updates with safe automatic fallback.
+- **Bridgeplay `0.7.78+` (`WineCX 11.17-bp.1`) & signature-resilient ABI validation**: Supports Bridgeplay's patched `ntdll.so` (`LC_UUID` `9ea8faa8-d19d-3637-a70d-536e908779c7`) across `PatchEngine`, `bridgeboost-regions.dylib` (`ARC_VM_SEARCH`), and `runtime_loader` (matching `LC_UUID` + `(__TEXT,__text)` SHA-256 so fast syscall dispatch remains active across both ad-hoc and Developer ID notarized Bridgeplay releases).
 
 - **macOS pthread TSD preservation across Wine signal exits (`bridgeboost-regions.dylib`)**: Interposes `_thread_set_tsd_base` (async-signal-safe) so WineCX 11.17 signal handlers keep `%gs` on macOS `pthread_tsd` (`%gs:0x18 == mach_thread_self`) instead of switching to the raw Windows TEB (`%gs:0x18 == 0`), eliminating Apple `Metal.framework` `MTLCompilerFSCache` `_os_unfair_lock_unowned_abort` (`EXCEPTION_ILLEGAL_INSTRUCTION`) crashes during multiplayer map loading and shader compilation.
 
 - **Windows-spec `NtProtectVirtualMemory` pointer probing (`bridgeboost-regions.dylib`)**: WineCX 11.17's Unix syscall handler dereferenced `BaseAddress`/`NumberOfBytesToProtect` without probing pointer validity, causing `Exception c0000005 in system thread` process kills on anti-cheat/runtime probes (e.g. `ntdll.so + 0x62288`). BridgeBoost's `wrap_protect` uses `mach_vm_read_overwrite` to return `STATUS_ACCESS_VIOLATION` (`0xC0000005`) cleanly instead.
-- **GPU-aware DXR defaults (`D3DM_SUPPORT_DXR=0` on M1/M2)**: Prevents D3DMetal ray-tracing PSO compile crashes (`PSOPrecompilePool`) on Apple7/Apple8 GPUs lacking hardware ray tracing, while allowing DXR on M3+ (`MTLDevice.supportsRaytracing`).
+- **Opt-in DXR with M1/M2 lock (`D3DM_SUPPORT_DXR=0` by default)**: Defaults DXR ray tracing Off everywhere (opt-in on M3+ via `MTLGPUFamily.apple9`) and disables/locks the toggle Off on M1/M2 GPUs to prevent D3DMetal ray-tracing PSO compile crashes (`PSOPrecompilePool`).
 - **Warm-start isolation (`BRIDGEPLAY_FULL_LAUNCH=1`)**: Prevents reusing a leftover `iscriptevaluator.exe` `wineserver`.
 - **Dynamic `BRIDGE_OPTIN_EXES` opt-in**: Both `wine-entry.c` and `bridgeboost-regions.c` read `BRIDGE_OPTIN_EXES` so custom game profiles work without recompiling native code.
 - **Automatic Steam Library & `.exe` Scanner**: Scans all Steam libraries (`libraryfolders.vdf` + `appmanifest_*.acf`), separates Windows `.exe` depots from Mac-only titles, filters out installers/crash reporters/helpers, and auto-fills Name, AppID, and target executables (with Manual Entry fallback).

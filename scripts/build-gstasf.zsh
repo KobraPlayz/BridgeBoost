@@ -200,7 +200,7 @@ PY
 print -r -- "3/4 Compiling & linking x86_64 libgstasf.dylib against Bridgeplay GStreamer..."
 /bin/mkdir -p -- "${output_path:h}" "${REPO_DIR}/LICENSES"
 ugly_src="$work/gst-plugins-ugly-${UGLY_VER}/gst/asfdemux"
-/usr/bin/clang -arch x86_64 -O2 -dynamiclib -DHAVE_CONFIG_H \
+/usr/bin/clang -arch x86_64 -mmacosx-version-min=14.0 -O2 -dynamiclib -DHAVE_CONFIG_H \
   -install_name @loader_path/libgstasf.dylib \
   -I"$work/gen-inc" \
   -I"$ugly_src" \

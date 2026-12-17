@@ -256,7 +256,8 @@ actor PatchEngine {
 
         try await runProcess("/bin/chmod", ["755", stagedRun.path, stagedLaunchScript.path, stagedRunBase.path], log: log)
         try await runProcess("/bin/sh", ["-n", stagedRunBase.path], log: log)
-        try await runProcess("/bin/zsh", ["-n", stagedRun.path, stagedLaunchScript.path], log: log)
+        try await runProcess("/bin/zsh", ["-n", stagedRun.path], log: log)
+        try await runProcess("/bin/zsh", ["-n", stagedLaunchScript.path], log: log)
         _ = await exitStatus("/usr/bin/xattr", ["-dr", "com.apple.quarantine", toolStageDir.path])
 
         log("Activating isolated runtime and Steam compatibility tool...")
@@ -996,7 +997,8 @@ actor PatchEngine {
         "51a98c89-6a27-35fa-9209-dff6fbe14396",
         "adc45584-5ef7-3829-b5b9-76d2d9b8e0d4",
         "1ecf35e8-8e89-3769-a20e-5aead4c2cd0f",
-        "464318a8-e76e-3d10-8d36-3a893dac6248"
+        "464318a8-e76e-3d10-8d36-3a893dac6248",
+        "9ea8faa8-d19d-3637-a70d-536e908779c7"
     ]
 
     static func readMachOUUID(url: URL) -> String? {
@@ -1319,36 +1321,67 @@ actor PatchEngine {
 
     private final class LockedLineBuffer: @unchecked Sendable {
         private let lock = NSLock()
-        private var pending = ""
+        private let eofGroup = DispatchGroup()
+        private var pending = Data()
+        private var eofLeft = false
+        private var finished = false
 
-        func appendAndDrainLines(_ chunk: String) -> [String] {
+        init() {
+            eofGroup.enter()
+        }
+
+        func signalEOF() {
+            lock.lock()
+            let shouldLeave = !eofLeft
+            if shouldLeave {
+                eofLeft = true
+            }
+            lock.unlock()
+            if shouldLeave {
+                eofGroup.leave()
+            }
+        }
+
+        func waitForEOF(timeout: DispatchTime) {
+            _ = eofGroup.wait(timeout: timeout)
+        }
+
+        func appendAndDrainLines(_ chunk: Data) -> [String] {
             lock.lock()
             defer { lock.unlock() }
+            guard !finished else { return [] }
             pending.append(chunk)
+            return drainCompleteLinesLocked()
+        }
+
+        func finishAndDrainRemaining() -> [String] {
+            lock.lock()
+            defer { lock.unlock() }
+            finished = true
+            var out = drainCompleteLinesLocked()
+            if !pending.isEmpty {
+                let tail = String(decoding: pending, as: UTF8.self)
+                pending.removeAll()
+                let extra = tail.components(separatedBy: .newlines).filter { !$0.isEmpty }
+                out.append(contentsOf: extra)
+            }
+            return out
+        }
+
+        private func drainCompleteLinesLocked() -> [String] {
             var out: [String] = []
-            while let nl = pending.firstIndex(of: "\n") {
-                let line = String(pending[..<nl]).trimmingCharacters(in: .newlines)
-                pending.removeSubrange(...nl)
+            while let nl = pending.firstIndex(of: 0x0A) {
+                var lineBytes = pending[pending.startIndex..<nl]
+                if lineBytes.last == 0x0D {
+                    lineBytes = lineBytes.dropLast()
+                }
+                pending.removeSubrange(pending.startIndex...nl)
+                let line = String(decoding: lineBytes, as: UTF8.self).trimmingCharacters(in: .newlines)
                 if !line.isEmpty {
                     out.append(line)
                 }
             }
             return out
-        }
-
-        func drainRemaining(_ tail: String?) -> [String] {
-            lock.lock()
-            defer { lock.unlock() }
-            if let tail, !tail.isEmpty {
-                pending.append(tail)
-            }
-            guard !pending.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                pending.removeAll()
-                return []
-            }
-            let lines = pending.components(separatedBy: .newlines).filter { !$0.isEmpty }
-            pending.removeAll()
-            return lines
         }
     }
 
@@ -1366,34 +1399,54 @@ actor PatchEngine {
                 process.standardOutput = pipe
                 process.standardError = pipe
 
+                let ioQueue = DispatchQueue(label: "com.bridgeboost.process.io")
                 let lineBuffer = LockedLineBuffer()
                 pipe.fileHandleForReading.readabilityHandler = { handle in
                     let data = handle.availableData
-                    guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
-                    for line in lineBuffer.appendAndDrainLines(chunk) {
-                        log?(line)
+                    if data.isEmpty {
+                        handle.readabilityHandler = nil
+                        lineBuffer.signalEOF()
+                        return
+                    }
+                    ioQueue.async {
+                        for line in lineBuffer.appendAndDrainLines(data) {
+                            log?(line)
+                        }
                     }
                 }
 
                 process.terminationHandler = { proc in
-                    pipe.fileHandleForReading.readabilityHandler = nil
-                    let tailData = pipe.fileHandleForReading.readDataToEndOfFile()
-                    let tail = String(data: tailData, encoding: .utf8)
-                    for line in lineBuffer.drainRemaining(tail) {
-                        log?(line)
-                    }
+                    let status = proc.terminationStatus
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        lineBuffer.waitForEOF(timeout: .now() + .milliseconds(250))
+                        pipe.fileHandleForReading.readabilityHandler = nil
+                        lineBuffer.signalEOF()
 
-                    if proc.terminationStatus == 0 {
-                        continuation.resume()
-                    } else {
-                        continuation.resume(throwing: PatchEngineError.commandFailed((executable as NSString).lastPathComponent, proc.terminationStatus))
+                        let remaining = ioQueue.sync {
+                            lineBuffer.finishAndDrainRemaining()
+                        }
+                        for line in remaining {
+                            log?(line)
+                        }
+
+                        if status == 0 {
+                            continuation.resume()
+                        } else {
+                            continuation.resume(throwing: PatchEngineError.commandFailed((executable as NSString).lastPathComponent, status))
+                        }
                     }
                 }
 
                 do {
                     try process.run()
+                    try? pipe.fileHandleForWriting.close()
                 } catch {
                     pipe.fileHandleForReading.readabilityHandler = nil
+                    try? pipe.fileHandleForWriting.close()
+                    lineBuffer.signalEOF()
+                    _ = ioQueue.sync {
+                        lineBuffer.finishAndDrainRemaining()
+                    }
                     continuation.resume(throwing: error)
                 }
             }

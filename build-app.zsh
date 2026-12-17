@@ -7,8 +7,8 @@ upstream_dir=''
 cpu_out=''
 gstasf_path=''
 install_apps=0
-app_version='1.0.0'
-build_number='9'
+app_version='1.0.1'
+build_number='10'
 
 usage() {
   print -r -- "Usage: ./build-app.zsh --upstream-dir PATH [--cpu-out PATH] [--gstasf PATH] [--version VER] [--build-number N] [--install]
@@ -17,8 +17,8 @@ usage() {
                        (if omitted, builds them from Support/source/compatibility/syscall-dispatch)
   --gstasf PATH        Optional path to built x86_64 libgstasf.dylib
                        (defaults to ../build/libgstasf.dylib if present)
-  --version VER        CFBundleShortVersionString (default: 1.0.0)
-  --build-number N     CFBundleVersion (default: 9)
+  --version VER        CFBundleShortVersionString (default: 1.0.1)
+  --build-number N     CFBundleVersion (default: 10)
   --install            Copy built BridgeBoost.app into /Applications (or ~/Applications)"
 }
 
@@ -68,8 +68,137 @@ trap cleanup EXIT
 
 if [[ -z $cpu_out ]]; then
   print -r -- '1/6 Building runtime_loader & libRuntimeRosettax87 from upstream CPU source...'
-  cpu_out="$stage/cpu-out"
-  /usr/bin/python3 "$UPSTREAM_SUPPORT/source/compatibility/syscall-dispatch/build.py" --output-dir "$cpu_out"
+  cpu_build="$stage/cpu-build"
+  /usr/bin/python3 "$UPSTREAM_SUPPORT/source/compatibility/syscall-dispatch/build.py" --output-dir "$cpu_build"
+  cpu_main_cpp="$cpu_build/source/rosetta_loader/src/main.cpp"
+  if ! /usr/bin/grep -q '7fd1de8a3c7820150892a8179332a7f1fb5b4c3f055914c20e54ece29b34ed8d' "$cpu_main_cpp"; then
+    /usr/bin/python3 - "$cpu_main_cpp" <<'PY'
+from pathlib import Path
+import sys
+
+p = Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+
+inc_anchor = '#include <mach-o/dyld_images.h>'
+if '#include <mach-o/loader.h>' not in text:
+    if text.count(inc_anchor) != 1:
+        sys.exit(f"Unexpected mach-o include anchor count ({text.count(inc_anchor)}) in {p}")
+    text = text.replace(inc_anchor, inc_anchor + '\n#include <mach-o/loader.h>', 1)
+
+abi_anchor = '''    return !strcmp(hex,first) || (second && !strcmp(hex,second));
+}
+static bool syscallAbiSupported(const std::filesystem::path &wineDirectory) {
+    return (syscallFileMatches(wineDirectory/"ntdll.so",
+        "9b35a43bc84d45833510cef64b620648aafdda5e2ef5b527b7cedb123602e701",
+        "5ede124cbd8ab7e56afe147dc6d26faed857305e8b7cd974da0621f269d6ca0d") ||
+        syscallFileMatches(wineDirectory/"ntdll.so",
+        "2266b97277dd14f5bc09fb845728c345aa033fd4c647e794ca90dc3d900c5dca"));
+}'''
+abi_replacement = '''    return !strcmp(hex,first) || (second && !strcmp(hex,second));
+}
+static bool syscallMachOTextMatches(const std::filesystem::path &path,
+                                    const unsigned char expectedUuid[16],
+                                    const char *expectedTextSha256) {
+    FILE *file=fopen(path.c_str(),"rb");
+    if(!file)return false;
+    struct mach_header_64 hdr{};
+    if(fread(&hdr,sizeof(hdr),1,file)!=1 ||
+       hdr.magic!=MH_MAGIC_64 || hdr.cputype!=CPU_TYPE_X86_64 ||
+       hdr.sizeofcmds==0 || hdr.sizeofcmds>1024u*1024u) {
+        fclose(file);
+        return false;
+    }
+    std::vector<unsigned char> cmds(hdr.sizeofcmds);
+    if(fread(cmds.data(),1,cmds.size(),file)!=cmds.size()) {
+        fclose(file);
+        return false;
+    }
+    bool uuidMatched=false;
+    uint32_t textOffset=0;
+    uint64_t textSize=0;
+    size_t offset=0;
+    for(uint32_t i=0;i<hdr.ncmds;i++) {
+        if(offset+sizeof(struct load_command)>cmds.size()) {
+            fclose(file);
+            return false;
+        }
+        struct load_command lc{};
+        memcpy(&lc,cmds.data()+offset,sizeof(lc));
+        if(lc.cmdsize<sizeof(struct load_command) || lc.cmdsize>cmds.size()-offset) {
+            fclose(file);
+            return false;
+        }
+        if(lc.cmd==LC_UUID && lc.cmdsize>=sizeof(struct uuid_command)) {
+            struct uuid_command uc{};
+            memcpy(&uc,cmds.data()+offset,sizeof(uc));
+            uuidMatched=(memcmp(uc.uuid,expectedUuid,16)==0);
+        } else if(lc.cmd==LC_SEGMENT_64 && lc.cmdsize>=sizeof(struct segment_command_64)) {
+            struct segment_command_64 seg{};
+            memcpy(&seg,cmds.data()+offset,sizeof(seg));
+            if(strncmp(seg.segname,"__TEXT",16)==0) {
+                const size_t maxSects=(lc.cmdsize-sizeof(struct segment_command_64))/sizeof(struct section_64);
+                if(seg.nsects>maxSects) {
+                    fclose(file);
+                    return false;
+                }
+                for(uint32_t s=0;s<seg.nsects;s++) {
+                    struct section_64 sect{};
+                    memcpy(&sect,
+                           cmds.data()+offset+sizeof(struct segment_command_64)+(size_t)s*sizeof(struct section_64),
+                           sizeof(sect));
+                    if(strncmp(sect.sectname,"__text",16)==0 && strncmp(sect.segname,"__TEXT",16)==0) {
+                        textOffset=sect.offset;
+                        textSize=sect.size;
+                    }
+                }
+            }
+        }
+        offset+=lc.cmdsize;
+    }
+    if(!uuidMatched || textSize==0 || textSize>64u*1024u*1024u ||
+       fseeko(file,(off_t)textOffset,SEEK_SET)!=0) {
+        fclose(file);
+        return false;
+    }
+    CC_SHA256_CTX context; CC_SHA256_Init(&context);
+    unsigned char buffer[32768], digest[CC_SHA256_DIGEST_LENGTH];
+    uint64_t remaining=textSize;
+    while(remaining>0) {
+        const size_t chunk=remaining>sizeof(buffer)?sizeof(buffer):(size_t)remaining;
+        if(fread(buffer,1,chunk,file)!=chunk) {
+            fclose(file);
+            return false;
+        }
+        CC_SHA256_Update(&context,buffer,(CC_LONG)chunk);
+        remaining-=chunk;
+    }
+    fclose(file);
+    CC_SHA256_Final(digest,&context);
+    char hex[65];
+    for(unsigned i=0;i<sizeof(digest);i++)snprintf(hex+2*i,3,"%02x",digest[i]);
+    return !strcmp(hex,expectedTextSha256);
+}
+static bool syscallAbiSupported(const std::filesystem::path &wineDirectory) {
+    static constexpr unsigned char kBridgeplay1117Bp1Uuid[16] = {
+        0x9e,0xa8,0xfa,0xa8,0xd1,0x9d,0x36,0x37,0xa7,0x0d,0x53,0x6e,0x90,0x87,0x79,0xc7
+    };
+    return (syscallFileMatches(wineDirectory/"ntdll.so",
+        "9b35a43bc84d45833510cef64b620648aafdda5e2ef5b527b7cedb123602e701",
+        "5ede124cbd8ab7e56afe147dc6d26faed857305e8b7cd974da0621f269d6ca0d") ||
+        syscallFileMatches(wineDirectory/"ntdll.so",
+        "2266b97277dd14f5bc09fb845728c345aa033fd4c647e794ca90dc3d900c5dca",
+        "7c7e226f62d840028916ed3d4a94ce49f62a18df27102a771271369473b26365") ||
+        syscallMachOTextMatches(wineDirectory/"ntdll.so",
+        kBridgeplay1117Bp1Uuid,
+        "7fd1de8a3c7820150892a8179332a7f1fb5b4c3f055914c20e54ece29b34ed8d"));
+}'''
+if text.count(abi_anchor) != 1:
+    sys.exit(f"Unexpected syscallAbiSupported anchor count ({text.count(abi_anchor)}) in {p}")
+p.write_text(text.replace(abi_anchor, abi_replacement, 1), encoding="utf-8")
+PY
+    cmake --build "$cpu_build/build" --target runtime_loader -j4
+  fi
+  cpu_out="$cpu_build/build/bin"
 else
   print -r -- "1/6 Using prebuilt CPU components from $cpu_out..."
 fi
@@ -77,13 +206,21 @@ fi
   print -u2 -r -- "Missing runtime_loader or libRuntimeRosettax87 in $cpu_out"
   exit 1
 }
+/usr/bin/strings "$cpu_out/runtime_loader" | /usr/bin/grep -q '7c7e226f62d840028916ed3d4a94ce49f62a18df27102a771271369473b26365' || {
+  print -u2 -r -- "runtime_loader in $cpu_out is missing Bridgeplay WineCX 11.17 ntdll.so support"
+  exit 1
+}
+/usr/bin/strings "$cpu_out/runtime_loader" | /usr/bin/grep -q '7fd1de8a3c7820150892a8179332a7f1fb5b4c3f055914c20e54ece29b34ed8d' || {
+  print -u2 -r -- "runtime_loader in $cpu_out is missing Bridgeplay WineCX 11.17-bp.1 ntdll.so support"
+  exit 1
+}
 
 print -r -- '2/6 Compiling native Wine entry shim & regions helper...'
-/usr/bin/clang -arch x86_64 -O2 -Wall -Wextra -Werror \
+/usr/bin/clang -arch x86_64 -mmacosx-version-min=14.0 -O2 -Wall -Wextra -Werror \
   "$REPO_DIR/native/wine-entry.c" -o "$stage/wine"
 /usr/bin/codesign --force --sign - "$stage/wine"
 
-/usr/bin/clang -arch x86_64 -dynamiclib -O2 -Wall -Wextra -Werror \
+/usr/bin/clang -arch x86_64 -mmacosx-version-min=14.0 -dynamiclib -O2 -Wall -Wextra -Werror \
   -install_name @rpath/bridgeboost-regions.dylib \
   "$REPO_DIR/native/bridgeboost-regions.c" -o "$stage/bridgeboost-regions.dylib"
 /usr/bin/codesign --force --sign - "$stage/bridgeboost-regions.dylib"

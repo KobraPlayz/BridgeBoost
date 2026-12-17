@@ -168,7 +168,7 @@ actor AppUpdater {
 
     nonisolated static var currentVersionString: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "1.0.0"
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "1.0.1"
     }
 
     func checkForUpdates(channel: UpdateChannel) async -> UpdateCheckResult {
@@ -303,18 +303,41 @@ actor AppUpdater {
         }
 
         let stagedApp = extractDir.appendingPathComponent("BridgeBoost.app", isDirectory: true)
-        guard fm.fileExists(atPath: stagedApp.path) else {
+        let stagedVals = try? stagedApp.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard fm.fileExists(atPath: stagedApp.path),
+              stagedVals?.isDirectory == true,
+              stagedVals?.isSymbolicLink != true else {
             try? fm.removeItem(at: workDir)
-            throw AppUpdaterError.verificationFailed("BridgeBoost.app not found inside archive.")
+            throw AppUpdaterError.verificationFailed("BridgeBoost.app not found or invalid inside archive.")
         }
 
-        _ = await runSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", stagedApp.path])
+        let stagedPlistURL = stagedApp.appendingPathComponent("Contents/Info.plist")
+        let expectedBundleID = Bundle.main.bundleIdentifier ?? "com.bridgeboost.app"
+        guard let plistDict = NSDictionary(contentsOf: stagedPlistURL),
+              let stagedBundleID = plistDict["CFBundleIdentifier"] as? String,
+              stagedBundleID == expectedBundleID else {
+            try? fm.removeItem(at: workDir)
+            throw AppUpdaterError.verificationFailed("Downloaded bundle identifier does not match \(expectedBundleID).")
+        }
 
         log("Verifying downloaded app bundle and unsigned Rosetta payload...")
-        let verifyApp = await runSync("/usr/bin/codesign", ["--verify", "--verbose", stagedApp.path])
+        let verifyApp = await runSync("/usr/bin/codesign", ["--verify", "--strict", "--verbose", stagedApp.path])
         guard verifyApp.0 == 0 else {
             try? fm.removeItem(at: workDir)
             throw AppUpdaterError.verificationFailed("codesign check failed: \(verifyApp.1)")
+        }
+
+        let runningAppURL = Bundle.main.bundleURL
+        if runningAppURL.pathExtension == "app" {
+            let currentSign = await runSync("/usr/bin/codesign", ["-dv", "--verbose=4", runningAppURL.path])
+            if currentSign.0 == 0, let expectedTeam = Self.extractTeamIdentifier(from: currentSign.1) {
+                let stagedSign = await runSync("/usr/bin/codesign", ["-dv", "--verbose=4", stagedApp.path])
+                let stagedTeam = stagedSign.0 == 0 ? Self.extractTeamIdentifier(from: stagedSign.1) : nil
+                guard stagedTeam == expectedTeam else {
+                    try? fm.removeItem(at: workDir)
+                    throw AppUpdaterError.verificationFailed("Downloaded app Team ID mismatch (expected \(expectedTeam), got \(stagedTeam ?? "none")).")
+                }
+            }
         }
 
         let x87Payload = stagedApp.appendingPathComponent("Contents/Resources/Payload/libRuntimeRosettax87")
@@ -323,10 +346,13 @@ actor AppUpdater {
             throw AppUpdaterError.verificationFailed("Missing Payload/libRuntimeRosettax87.")
         }
         let verifyX87 = await runSync("/usr/bin/codesign", ["-dv", x87Payload.path])
-        guard verifyX87.0 != 0 else {
+        guard verifyX87.0 != 0,
+              verifyX87.1.localizedCaseInsensitiveContains("not signed at all") else {
             try? fm.removeItem(at: workDir)
             throw AppUpdaterError.verificationFailed("Payload/libRuntimeRosettax87 must remain unsigned.")
         }
+
+        _ = await runSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", stagedApp.path])
 
         let currentPID = ProcessInfo.processInfo.processIdentifier
         let applyScript = workDir.appendingPathComponent("apply.zsh")
@@ -404,6 +430,19 @@ actor AppUpdater {
             return URL(fileURLWithPath: "/Applications/BridgeBoost.app", isDirectory: true)
         }
         return fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications/BridgeBoost.app", isDirectory: true)
+    }
+
+    private static func extractTeamIdentifier(from codesignOutput: String) -> String? {
+        for rawLine in codesignOutput.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard line.hasPrefix("TeamIdentifier=") else { continue }
+            let value = String(line.dropFirst("TeamIdentifier=".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !value.isEmpty && value.caseInsensitiveCompare("not set") != .orderedSame {
+                return value
+            }
+            return nil
+        }
+        return nil
     }
 
     private func zshQuote(_ s: String) -> String {

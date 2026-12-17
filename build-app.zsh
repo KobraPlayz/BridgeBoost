@@ -7,8 +7,8 @@ upstream_dir=''
 cpu_out=''
 gstasf_path=''
 install_apps=0
-app_version='1.0.1'
-build_number='10'
+app_version='1.0.2'
+build_number='11'
 
 usage() {
   print -r -- "Usage: ./build-app.zsh --upstream-dir PATH [--cpu-out PATH] [--gstasf PATH] [--version VER] [--build-number N] [--install]
@@ -17,8 +17,8 @@ usage() {
                        (if omitted, builds them from Support/source/compatibility/syscall-dispatch)
   --gstasf PATH        Optional path to built x86_64 libgstasf.dylib
                        (defaults to ../build/libgstasf.dylib if present)
-  --version VER        CFBundleShortVersionString (default: 1.0.1)
-  --build-number N     CFBundleVersion (default: 10)
+  --version VER        CFBundleShortVersionString (default: 1.0.2)
+  --build-number N     CFBundleVersion (default: 11)
   --install            Copy built BridgeBoost.app into /Applications (or ~/Applications)"
 }
 

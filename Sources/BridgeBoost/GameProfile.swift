@@ -455,7 +455,7 @@ struct RuntimeOptions: Equatable, Sendable {
         macOSMajorVersion: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
     ) -> RuntimeOptions {
         RuntimeOptions(
-            enableDXR: supportsRaytracing,
+            enableDXR: false,
             forceFullLaunch: true,
             skipOverlayShim: true,
             diagnosticCaptureMode: false,
@@ -475,6 +475,9 @@ struct RuntimeOptions: Equatable, Sendable {
         if contents.contains("D3DM_SUPPORT_DXR:-1") {
             opts.enableDXR = true
         } else if contents.contains("D3DM_SUPPORT_DXR:-0") {
+            opts.enableDXR = false
+        }
+        if !supportsRaytracing {
             opts.enableDXR = false
         }
         if contents.contains("BRIDGEPLAY_FULL_LAUNCH:-0") {

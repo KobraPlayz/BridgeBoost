@@ -204,8 +204,12 @@ actor PatchEngine {
             launcherSuffix: profile.launcherSuffix
         )
 
+        var effectiveOptions = options
+        if !supportsRaytracing {
+            effectiveOptions.enableDXR = false
+        }
         let stagedLaunchScript = toolStageDir.appendingPathComponent("bridgeboost-run")
-        try Self.renderLaunchScript(profile: profile, options: options).write(to: stagedLaunchScript, atomically: true, encoding: .utf8)
+        try Self.renderLaunchScript(profile: profile, options: effectiveOptions).write(to: stagedLaunchScript, atomically: true, encoding: .utf8)
 
         let safeCommentTitle = profile.title
             .replacingOccurrences(of: "\r", with: " ")

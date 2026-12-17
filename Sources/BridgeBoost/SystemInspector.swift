@@ -500,7 +500,7 @@ enum SystemInspector {
             list.append(DiagnosticFinding(
                 severity: .info,
                 title: "Non-RT Apple Silicon GPU detected",
-                detail: "DXR ray-tracing PSO compilation defaults to Off (D3DM_SUPPORT_DXR=0) to avoid compile crashes."
+                detail: "DXR ray tracing is locked Off (D3DM_SUPPORT_DXR=0) on M1/M2 GPUs to avoid PSO compile crashes."
             ))
         }
         if !iniIssues.isEmpty {

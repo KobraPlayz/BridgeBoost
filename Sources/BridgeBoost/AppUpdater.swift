@@ -168,7 +168,7 @@ actor AppUpdater {
 
     nonisolated static var currentVersionString: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "1.0.1"
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "1.0.2"
     }
 
     func checkForUpdates(channel: UpdateChannel) async -> UpdateCheckResult {

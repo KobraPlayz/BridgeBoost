@@ -399,7 +399,11 @@ final class AppViewModel: ObservableObject {
         guard !suppressOptionWrite else { return }
         guard snapshot.installState == .upToDate || snapshot.installState == .updateAvailable else { return }
         let prof = selectedProfile
-        let opts = options
+        var mutableOpts = options
+        if !snapshot.supportsRaytracing {
+            mutableOpts.enableDXR = false
+        }
+        let opts = mutableOpts
         runTask(title: "Updating Launch Options") { [engine] logger in
             try await engine.updateLaunchScriptOnly(profile: prof, options: opts, log: logger)
         } successMessage: {

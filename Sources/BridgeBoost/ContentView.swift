@@ -603,7 +603,7 @@ struct ContentView: View {
                 icon: "cpu",
                 title: "GPU",
                 value: vm.snapshot.gpuName,
-                detail: vm.snapshot.supportsRaytracing ? "HW RT Supported" : "No HW RT • DXR Off",
+                detail: vm.snapshot.supportsRaytracing ? "HW RT Available" : "No HW RT • DXR Locked Off",
                 tint: BluePalette.primary
             )
 
@@ -1044,8 +1044,9 @@ struct ContentView: View {
 
             Section("Graphics & Launch") {
                 Toggle(isOn: Binding(
-                    get: { vm.options.enableDXR },
+                    get: { vm.snapshot.supportsRaytracing && vm.options.enableDXR },
                     set: { val in
+                        guard vm.snapshot.supportsRaytracing else { return }
                         vm.options.enableDXR = val
                         vm.applyOptionsChangeIfInstalled()
                     }
@@ -1053,13 +1054,13 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("DXR Ray Tracing (D3DM_SUPPORT_DXR)")
                         Text(vm.snapshot.supportsRaytracing
-                             ? "Hardware RT supported on \(vm.snapshot.gpuName)"
-                             : "Keep Off on M1/M2 GPUs to prevent PSO compile crashes")
+                             ? "Off by default (opt-in) • Hardware RT supported on \(vm.snapshot.gpuName)"
+                             : "Unavailable on \(vm.snapshot.gpuName) — requires Apple Silicon M3 or newer")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
-                .disabled(vm.isBusy)
+                .disabled(vm.isBusy || !vm.snapshot.supportsRaytracing)
 
                 Toggle(isOn: Binding(
                     get: { vm.options.forceFullLaunch },

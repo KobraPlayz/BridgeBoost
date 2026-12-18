@@ -278,9 +278,8 @@ final class AppViewModel: ObservableObject {
 
     func applySafeGameSettings() {
         let prof = selectedProfile
-        let supportsRT = snapshot.supportsRaytracing
         runTask(title: "Applying Safe GameUserSettings.ini Defaults") { [engine] logger in
-            try await engine.applySafeGameSettings(profile: prof, supportsRaytracing: supportsRT, log: logger)
+            try await engine.applySafeGameSettings(profile: prof, log: logger)
         } successMessage: {
             "Backed up GameUserSettings.ini and applied safe D3DMetal defaults."
         }

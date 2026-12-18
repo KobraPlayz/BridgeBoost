@@ -160,8 +160,9 @@ enum SystemInspector {
             }
         }
 
+        let dxrEnabled = RuntimeOptions.load(from: profile.launchScriptURL, profile: profile, supportsRaytracing: supportsRT).enableDXR
         let iniCheck = profile.usesDiscoveryINI
-            ? inspectGameUserSettings(url: profile.gameUserSettingsURL, supportsRT: supportsRT)
+            ? inspectGameUserSettings(url: profile.gameUserSettingsURL, dxrEnabled: dxrEnabled)
             : []
         let wineLogTail = readTailUTF8(url: profile.wineLogURL)
         let crashSummary = inspectLatestCrash(profile: profile, wineLogTail: wineLogTail)
@@ -410,7 +411,7 @@ enum SystemInspector {
         return .upToDate
     }
 
-    private static func inspectGameUserSettings(url: URL, supportsRT: Bool) -> [String] {
+    private static func inspectGameUserSettings(url: URL, dxrEnabled: Bool) -> [String] {
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
         var issues: [String] = []
         if text.contains("NvReflexMode=Enabled") {
@@ -419,8 +420,11 @@ enum SystemInspector {
         if text.contains("bAntiLag2Enabled=True") {
             issues.append("bAntiLag2Enabled=True")
         }
-        if !supportsRT && (text.contains("RTXGIQuality=Dynamic") || text.contains("RTXGIQuality=High")) {
-            issues.append("Dynamic RTXGI enabled on non-RT GPU")
+        if !dxrEnabled && (text.contains("RTXGIQuality=Dynamic") || text.contains("RTXGIQuality=High")) {
+            issues.append("Dynamic RTXGI enabled while DXR is Off (set GI to Static)")
+        }
+        if text.contains("ResolutionScalingMethod=FSR") {
+            issues.append("ResolutionScalingMethod=FSR (switch to DLSS / MetalFX)")
         }
         if text.contains("ResolutionSizeX=0\r") || text.contains("ResolutionSizeX=0\n") {
             issues.append("ResolutionSizeX=0 (splash exit risk)")

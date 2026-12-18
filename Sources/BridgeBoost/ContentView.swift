@@ -1113,7 +1113,7 @@ struct ContentView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("GameUserSettings.ini Guardrails")
-                            Text("Turns off NVIDIA Reflex, AntiLag2, background throttling, and Dynamic RTXGI on M1/M2")
+                            Text("Turns off NVIDIA Reflex, AntiLag2, background throttling, sets GI Static, and selects DLSS (MetalFX)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

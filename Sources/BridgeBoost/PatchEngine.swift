@@ -275,7 +275,7 @@ actor PatchEngine {
 
         if autoApplySafeDefaults && profile.usesDiscoveryINI {
             if fm.fileExists(atPath: profile.gameUserSettingsURL.path) {
-                try applySafeGameSettings(profile: profile, supportsRaytracing: supportsRaytracing, log: log)
+                try applySafeGameSettings(profile: profile, log: log)
             } else {
                 log("GameUserSettings.ini not found yet — launch \(profile.title) once, then click Apply Safe Defaults in Configuration.")
             }
@@ -539,7 +539,7 @@ actor PatchEngine {
         }
     }
 
-    func applySafeGameSettings(profile: GameProfile, supportsRaytracing: Bool, log: @escaping Logger) throws {
+    func applySafeGameSettings(profile: GameProfile, log: @escaping Logger) throws {
         if SystemInspector.isProfileRunning(profile) {
             throw PatchEngineError.gameRunning(profile.title)
         }
@@ -574,16 +574,16 @@ actor PatchEngine {
         let lineEnding = raw.contains("\r\n") ? "\r\n" : "\n"
         var lines = raw.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
 
-        var replacements: [String: String] = [
+        let replacements: [String: String] = [
             "NvReflexMode": "Off",
             "ReflexLatewarpMode": "Off",
             "bAntiLag2Enabled": "False",
             "DLSSFrameGenerationMode": "Off",
-            "bInactiveWindowEnergySavingEnabled": "False"
+            "FSRFrameGenerationMode": "Off",
+            "bInactiveWindowEnergySavingEnabled": "False",
+            "RTXGIQuality": "Static",
+            "ResolutionScalingMethod": "DLSS"
         ]
-        if !supportsRaytracing {
-            replacements["RTXGIQuality"] = "Static"
-        }
 
         var foundKeys: Set<String> = []
         for idx in lines.indices {
@@ -620,7 +620,7 @@ actor PatchEngine {
 
         let updated = lines.joined(separator: lineEnding)
         try updated.write(to: iniURL, atomically: true, encoding: .utf8)
-        log("Applied safe GameUserSettings.ini defaults (Reflex Off, AntiLag2 Off, Background Energy Saving Off\(supportsRaytracing ? "" : ", Static GI")).")
+        log("Applied safe GameUserSettings.ini defaults (Reflex Off, AntiLag2 Off, Background Energy Saving Off, Static GI, DLSS / MetalFX).")
     }
 
     func applySF6BorderlessPreset(profile: GameProfile, log: @escaping Logger) throws {

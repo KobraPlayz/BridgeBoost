@@ -323,7 +323,7 @@ struct GameProfile: Identifiable, Hashable, Codable, Sendable {
                     id: "finals-ini",
                     icon: "slider.horizontal.3",
                     title: "Use Safe Graphics Defaults",
-                    detail: "Keep NVIDIA Reflex Off, AntiLag2 Off, and GI Static on M1/M2 GPUs for smooth frame pacing and zero swapchain hangs.",
+                    detail: "Keep NVIDIA Reflex Off, AntiLag2 Off, GI Static, and DLSS (MetalFX) enabled for smooth frame pacing and zero swapchain hangs.",
                     actionLabel: "Apply Safe Defaults",
                     actionKind: .applySafeDefaults
                 )

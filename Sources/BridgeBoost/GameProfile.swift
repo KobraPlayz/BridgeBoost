@@ -446,6 +446,7 @@ struct RuntimeOptions: Equatable, Sendable {
     var skipOverlayShim: Bool
     var diagnosticCaptureMode: Bool
     var enableSyscallDispatch: Bool
+    var advertiseAVX: Bool
     var enableCodeRegions: Bool
     var enableSkinCurve: Bool
 
@@ -460,6 +461,7 @@ struct RuntimeOptions: Equatable, Sendable {
             skipOverlayShim: true,
             diagnosticCaptureMode: false,
             enableSyscallDispatch: macOSMajorVersion >= 27,
+            advertiseAVX: false,
             enableCodeRegions: true,
             enableSkinCurve: profile.enableSkinCurveByDefault
         )
@@ -489,6 +491,11 @@ struct RuntimeOptions: Equatable, Sendable {
             opts.enableSyscallDispatch = false
         } else if contents.contains("ARC_WINE_SYSCALL_DISPATCH:-1") {
             opts.enableSyscallDispatch = true
+        }
+        if contents.contains("ROSETTA_ADVERTISE_AVX:-0") {
+            opts.advertiseAVX = false
+        } else if contents.contains("ROSETTA_ADVERTISE_AVX:-1") {
+            opts.advertiseAVX = true
         }
         if contents.contains("ARC_PREVIEW_CODE_REGIONS:-0") {
             opts.enableCodeRegions = false

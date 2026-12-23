@@ -26,9 +26,9 @@ actor PatchEngine {
 
     /// Bump only when launch scripts, run-base derivation, ntdll-arc patching, or runtime layout change.
     /// UI-only app updates should leave this unchanged so games are not needlessly flagged "Update Available".
-    nonisolated static let patchRevision = "1.0.0"
+    nonisolated static let patchRevision = "1.1.0"
     /// Earlier stamps whose generated tool scripts/layout are identical to `patchRevision`.
-    nonisolated static let compatiblePatchRevisions: Set<String> = ["1.0.0-beta.8", "1.0.0"]
+    nonisolated static let compatiblePatchRevisions: Set<String> = ["1.1.0"]
 
     nonisolated static func resolvePayloadURL() -> URL? {
         let fm = FileManager.default
@@ -425,7 +425,7 @@ actor PatchEngine {
             "Install State: \(snapshot.installState.badgeText)",
             "Shader Cache: \(snapshot.formattedShaderCacheSize)",
             "Diagnostic Capture Mode: \(options.diagnosticCaptureMode)",
-            "Options: DXR=\(options.enableDXR) FullLaunch=\(options.forceFullLaunch) SkipOverlayShim=\(options.skipOverlayShim) Syscalls=\(options.enableSyscallDispatch) CodeRegions=\(options.enableCodeRegions) SkinCurve=\(options.enableSkinCurve)",
+            "Options: DXR=\(options.enableDXR) FullLaunch=\(options.forceFullLaunch) SkipOverlayShim=\(options.skipOverlayShim) Syscalls=\(options.enableSyscallDispatch) AVX=\(options.advertiseAVX) CodeRegions=\(options.enableCodeRegions) SkinCurve=\(options.enableSkinCurve)",
             "",
             "Findings:"
         ] + snapshot.findings.map { "- [\($0.severity.label)] \($0.title): \($0.detail)" }
@@ -825,6 +825,7 @@ actor PatchEngine {
         let dyldDiagDefault = options.diagnosticCaptureMode ? "1" : "0"
         let overlayDefault = options.skipOverlayShim ? "1" : "0"
         let syscallsDefault = options.enableSyscallDispatch ? "1" : "0"
+        let avxDefault = options.advertiseAVX ? "1" : "0"
         let regionsDefault = options.enableCodeRegions ? "1" : "0"
 
         let quotedAppID = shellSingleQuote(profile.appID)
@@ -910,7 +911,7 @@ actor PatchEngine {
         export BRIDGEPLAY_FULL_LAUNCH="${BRIDGEPLAY_FULL_LAUNCH:-\(fullLaunchDefault)}"
         export CX_GRAPHICS_BACKEND="${CX_GRAPHICS_BACKEND:-d3dmetal}"
         export WINEMSYNC="${WINEMSYNC:-1}"
-        export ROSETTA_ADVERTISE_AVX="${ROSETTA_ADVERTISE_AVX:-1}"
+        export ROSETTA_ADVERTISE_AVX="${ROSETTA_ADVERTISE_AVX:-\(avxDefault)}"
         export D3DM_ENABLE_METALFX="${D3DM_ENABLE_METALFX:-1}"
         export D3DM_SUPPORT_DXR="${D3DM_SUPPORT_DXR:-\(dxrDefault)}"
         if [[ -z ${BRIDGEPLAY_NVAPI+x} && -z ${NOTPROTON_NVAPI+x} ]]; then

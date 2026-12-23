@@ -1008,6 +1008,22 @@ struct ContentView: View {
                 .disabled(vm.isBusy)
 
                 Toggle(isOn: Binding(
+                    get: { vm.options.advertiseAVX },
+                    set: { val in
+                        vm.options.advertiseAVX = val
+                        vm.applyOptionsChangeIfInstalled()
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Rosetta AVX2 (ROSETTA_ADVERTISE_AVX)")
+                        Text("Off by default to prevent Bink2 / worker-thread crashes (e.g. THE FINALS on M4/M5). Turn On only if a game requires AVX2.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(vm.isBusy)
+
+                Toggle(isOn: Binding(
                     get: { vm.options.enableCodeRegions },
                     set: { val in
                         vm.options.enableCodeRegions = val

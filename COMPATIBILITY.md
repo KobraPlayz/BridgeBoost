@@ -22,7 +22,7 @@ Looking for untested games that need community testing? See **[TESTING.md](TESTI
 
 | Game | Steam AppID | Status | Hardware & OS | Target Exe(s) | Notes |
 | --- | --- | --- | --- | --- | --- |
-| **THE FINALS** | `2073850` | **Verified** *(Practice Range & Live Multiplayer)* | Apple M2 Max (32 GB), macOS 27.2; Apple M4 Pro (24 GB), macOS 27.3 | `Discovery.exe`, `Discovery-d.exe`, `Discovery-e.exe` | **M2 Max (27.2):** 90–120 FPS on Medium, ~60 FPS on High. **M4 Pro (27.3):** ~100 FPS @ 1440p. Built-in profile. Disable Steam Overlay, keep DXR Off / GI Static for best FPS, and run **Apply Safe Defaults**. |
+| **THE FINALS** | `2073850` | **Verified** *(Practice Range & Live Multiplayer)* | Apple M2 Max (32 GB), macOS 27.2; Apple M4 (16 GB, Mac mini), macOS 27.3; Apple M4 Pro (24 GB), macOS 27.3 | `Discovery.exe`, `Discovery-d.exe`, `Discovery-e.exe` | **M2 Max (27.2):** 90–120 FPS on Medium, ~60 FPS on High. **M4 (16 GB, 27.3):** Works in-game (Low / DLSS Performance @ 2048×1152, 60 FPS cap; #4). **M4 Pro (27.3):** ~100 FPS @ 1440p. Built-in profile. Disable Steam Overlay, keep DXR Off, Rosetta AVX2 Off (avoids mid-match/menu Bink2 worker crashes on M4/M5), GI Static, and run **Apply Safe Defaults**. |
 | **Street Fighter™ 6 Demo** | `2154900` | **Verified** *(Intro Cutscenes, Menus & Matches)* | Apple M2 Max (32 GB), macOS 27.2 | `StreetFighter6.exe` | Locked **60 FPS** (game engine cap) with audio and WMV/ASF intro videos working. Fixed by BridgeBoost's bundled LGPL GStreamer ASF demuxer (`libgstasf.dylib`), resolving stock Bridgeplay's black-screen crash (`video/x-ms-asf`). On Retina screens, switch Display Mode to **Borderless Window** (or press `Option + Return`). |
 
 ## Not Working / Blocked Games
